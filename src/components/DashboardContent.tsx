@@ -3,10 +3,13 @@
 import { useAuth } from './AuthProvider';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarX2 } from 'lucide-react';
+import { CalendarX2, Plus } from 'lucide-react';
 import AppShell from './AppShell';
 import DatePicker from './DatePicker';
+import EditMealModal from './EditMealModal';
+import { Button } from './ui/Button';
 import { Card, EmptyState } from './ui/Card';
+import { MEAL_SLOTS, type MealSlot } from '@/lib/mealSlots';
 import { PageLoader, Skeleton } from './ui/Spinner';
 import { canEditMeal } from '@/lib/permissions';
 import { getMealByDate, getMealsByDates } from '@/lib/firestore';
@@ -142,6 +145,10 @@ export default function DashboardContent() {
         return () => window.clearTimeout(timer);
     }, [householdId, mealsLoading]);
 
+    // Adding a dish to a day with nothing planned. The dialog lives at page
+    // level so its confirmation stays up while the day fills in behind it.
+    const [adding, setAdding] = useState<{ slot: MealSlot; date: string } | null>(null);
+
     // After an edit or attendance toggle: refetch that day, bypassing the cache.
     const refreshMeal = useCallback(async (date: string) => {
         if (!householdId) return;
@@ -209,7 +216,27 @@ export default function DashboardContent() {
                     <EmptyState
                         icon={<CalendarX2 size={22} />}
                         title={t('dashboard.emptyTitle')}
-                        body={t('dashboard.emptyBody', { date: getFormattedDate(date) })}
+                        body={canEdit
+                            ? `${t('dashboard.emptyBody', { date: getFormattedDate(date) })} ${t('dashboard.emptyAddHint')}`
+                            : t('dashboard.emptyBody', { date: getFormattedDate(date) })}
+                        action={canEdit ? (
+                            <div className="flex flex-wrap justify-center gap-2">
+                                {MEAL_SLOTS.map(slot => {
+                                    const mealName = t(`mealCard.${slot}`);
+                                    return (
+                                        <Button
+                                            key={slot}
+                                            size="sm"
+                                            variant="soft"
+                                            leadingIcon={<Plus size={16} aria-hidden="true" />}
+                                            onClick={() => setAdding({ slot, date })}
+                                        >
+                                            {t('mealCard.add', { meal: mealName.toLowerCase() })}
+                                        </Button>
+                                    );
+                                })}
+                            </div>
+                        ) : undefined}
                     />
                 </Card>
             );
@@ -273,6 +300,19 @@ export default function DashboardContent() {
             <CookMenuGate checkIsAbove={isToday} onShowCheck={() => setSelectedDate(new Date())}>
                 {renderDayMeals(selectedMeal, dateString)}
             </CookMenuGate>
+
+            {adding && (
+                <EditMealModal
+                    key={`${adding.date}-${adding.slot}`}
+                    meal={null}
+                    mealId={adding.date}
+                    mealType={adding.slot}
+                    isOpen
+                    onClose={() => setAdding(null)}
+                    onRefresh={() => { refreshMeal(adding.date); }}
+                    householdId={user.householdId}
+                />
+            )}
         </AppShell>
     );
 }

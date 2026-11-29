@@ -55,7 +55,8 @@
         "emptyTitle": "No meal plan for this day",
         "emptyBody": "Nothing is planned for {{date}} yet.",
         "loadError": "Couldn’t load this day. Check your connection and try again.",
-        "caloriesTotal": "{{calories}} kcal total"
+        "caloriesTotal": "{{calories}} kcal total",
+        "emptyAddHint": "Add a dish for this day, or for this day every month."
     },
     "mealCard": {
         "breakfast": "Breakfast",
@@ -87,7 +88,10 @@
         "eatingCount": "{{count}} eating",
         "cookedBy": "Chef",
         "noChef": "No chef yet",
-        "you": "you"
+        "you": "you",
+        "add": "Add {{meal}}",
+        "addShort": "Add",
+        "notPlanned": "Not planned yet"
     },
     "attendingModal": {
         "title": "Cooking for",
@@ -147,7 +151,14 @@
         "scopeThisDayHint": "Only {{date}} changes.",
         "scopeEveryMonth": "This day every month",
         "scopeEveryMonthHint": "Updates the monthly template for this day.",
-        "imageAutoHint": "Leave empty to use a matching food photo automatically."
+        "imageAutoHint": "Leave empty to use a matching food photo automatically.",
+        "addSubtitle": "Type the dish name and we'll fill in the recipe and nutrition.",
+        "addButton": "Add dish",
+        "addSuccessMessage": "Dish added.",
+        "nameRequired": "Enter the dish name.",
+        "scopeTitleAdd": "Add it for",
+        "scopeThisDayAddHint": "Only {{date}}.",
+        "scopeEveryMonthAddHint": "Day {{day}} of every month, unless a date has its own dish."
     },
     "bulk": {
         "title": "Bulk Assign Responsibility",
@@ -230,7 +241,8 @@
         "groceryOut": "{{actor}} reported out of stock: {{items}}",
         "milkbasketReview": "Milkbasket needs an OK: {{items}}",
         "milkbasketAdded": "Added to Milkbasket: {{items}}",
-        "milkbasketFailed": "Milkbasket couldn’t add: {{items}}"
+        "milkbasketFailed": "Milkbasket couldn’t add: {{items}}",
+        "mealAdded": "{{actor}} added {{toName}} for {{mealType}}"
     },
     "common": {
         "close": "Close",

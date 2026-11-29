@@ -54,6 +54,14 @@ function useMessage() {
         const p = n.payload ?? {};
         switch (n.type) {
             case 'meal_updated':
+                // No previous dish: someone filled an empty slot.
+                if (!p.fromName) {
+                    return t('notifications.mealAdded', {
+                        actor: n.actorName,
+                        mealType: mealTypeLabel,
+                        toName: String(p.toName ?? ''),
+                    });
+                }
                 return t('notifications.mealUpdated', {
                     actor: n.actorName,
                     mealType: mealTypeLabel,

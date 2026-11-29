@@ -5,7 +5,8 @@ import { useId, useState } from 'react';
 import EditMealModal from './EditMealModal';
 import AlternativeMealsModal from './AlternativeMealsModal';
 import AttendingMembersModal from './AttendingMembersModal';
-import { ChefHat, ChevronDown, Clock, Flame, Leaf, Pencil, Phone, PlayCircle, Shuffle, UserCheck, UserX, Users } from 'lucide-react';
+import { ChefHat, ChevronDown, Clock, Flame, Leaf, Pencil, Phone, PlayCircle, Plus, Shuffle, UserCheck, UserX, Users } from 'lucide-react';
+import { isPlannedMeal } from '@/lib/mealSlots';
 import { toggleMealAttendance } from '@/lib/firestore';
 import { useLocale } from '@/context/LocaleContext';
 import { useAuth } from './AuthProvider';
@@ -85,6 +86,10 @@ export default function MealCard({
     onRefresh
 }: MealCardProps & { onRefresh: () => void }) {
     const [isModalOpen, setIsModalOpen] = useState(false);
+    // Each opening starts the form from the dish as it is now. Cards are reused
+    // when switching between loaded days, so the form must not keep another day's values.
+    const [editSession, setEditSession] = useState(0);
+    const openEditor = () => { setEditSession(s => s + 1); setIsModalOpen(true); };
     const [isBoredOpen, setIsBoredOpen] = useState(false);
     const [isMembersOpen, setIsMembersOpen] = useState(false);
     const [isVideoOpen, setIsVideoOpen] = useState(false);
@@ -134,9 +139,36 @@ export default function MealCard({
     const canSetAttendance = canEdit && (userRole === 'user' || userRole === 'member');
     const chefIsMe = !!responsibleMemberId && responsibleMemberId === currentUserId;
     const steps = displayInstructions ?? [];
+    const planned = isPlannedMeal(meal);
 
     return (
         <>
+            {!planned ? (
+                // A slot nobody has planned yet: offer to add it (same dialog and scope as Edit).
+                <Card className="p-4 sm:p-5">
+                    <div className="flex items-center gap-3 sm:gap-4">
+                        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-dashed border-line-strong bg-surface-muted text-2xl" aria-hidden="true">
+                            {MEAL_ICON[mealType]}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-accent-strong">{label}</p>
+                            <h3 id={titleId} className="text-base font-semibold text-ink-muted">{t('mealCard.notPlanned')}</h3>
+                        </div>
+                        {canEdit && (
+                            <Button
+                                size="sm"
+                                variant="soft"
+                                className="shrink-0"
+                                leadingIcon={<Plus size={16} aria-hidden="true" />}
+                                aria-label={t('mealCard.add', { meal: label.toLowerCase() })}
+                                onClick={openEditor}
+                            >
+                                {t('mealCard.addShort')}
+                            </Button>
+                        )}
+                    </div>
+                </Card>
+            ) : (
             <Card className="p-4 sm:p-5">
                 <article aria-labelledby={titleId}>
                     <div className="flex items-start gap-3 sm:gap-4">
@@ -164,7 +196,7 @@ export default function MealCard({
                                         </IconButton>
                                     )}
                                     {canEdit && (
-                                        <IconButton label={t('mealCard.edit', { meal: label })} size="sm" onClick={() => setIsModalOpen(true)}>
+                                        <IconButton label={t('mealCard.edit', { meal: label })} size="sm" onClick={openEditor}>
                                             <Pencil size={17} />
                                         </IconButton>
                                     )}
@@ -309,8 +341,11 @@ export default function MealCard({
                     <MealPhotoCredit mealName={meal.item_name} imageUrl={meal.image_url || undefined} className="mt-3 text-right" />
                 </article>
             </Card>
+            )}
 
+            {/* Same place in both layouts, so its "saved" message survives the slot turning into a dish. */}
             <EditMealModal
+                key={editSession}
                 meal={meal}
                 mealId={mealId}
                 mealType={mealType}

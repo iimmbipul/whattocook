@@ -15,9 +15,17 @@ import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Alert, Field, TextArea, TextInput } from './ui/Field';
 import { Spinner } from './ui/Spinner';
+import { isPlannedMeal } from '@/lib/mealSlots';
+
+/** "17" from "2026-03-17" (or a template ID like "07"). */
+const dayOfMonth = (mealId: string) => String(parseInt(mealId.split('-').pop() ?? mealId, 10) || mealId);
 
 interface EditMealModalProps {
-    meal: MealItem;
+    /**
+     * The dish to edit. Missing, or an unplanned slot ("Not Set"), opens the
+     * same dialog to add a dish instead.
+     */
+    meal?: MealItem | null;
     mealId: string;
     mealType: 'breakfast' | 'lunch' | 'dinner';
     isOpen: boolean;
@@ -70,20 +78,23 @@ async function buildTranslations(
 export default function EditMealModal({ meal, mealId, mealType, isOpen, onClose, onRefresh, householdId }: EditMealModalProps) {
     const { t } = useLocale();
     const { user: authUser } = useAuth();
+    // Adding a dish to an empty slot uses the same form, starting blank.
+    const isAdd = !meal || !isPlannedMeal(meal);
+    const from = isAdd ? null : meal;
 
     const [formData, setFormData] = useState({
-        item_name: meal.item_name || '',
-        ingredients: (meal.ingredients || []).join(', '),
-        recipe_url: meal.recipe_url || '',
-        image_url: meal.image_url || '',
-        calories: (meal.calories || 0).toString(),
-        prep_time_minutes: (meal.prep_time_minutes || 0).toString(),
-        is_vegetarian: meal.is_vegetarian || false,
-        cooking_instructions: meal.cooking_instructions?.join('\n') || '',
-        protein_g: meal.nutrients?.protein_g?.toString() || '',
-        carbs_g: meal.nutrients?.carbs_g?.toString() || '',
-        fat_g: meal.nutrients?.fat_g?.toString() || '',
-        fiber_g: meal.nutrients?.fiber_g?.toString() || '',
+        item_name: from?.item_name || '',
+        ingredients: (from?.ingredients || []).join(', '),
+        recipe_url: from?.recipe_url || '',
+        image_url: from?.image_url || '',
+        calories: from ? (from.calories || 0).toString() : '',
+        prep_time_minutes: from ? (from.prep_time_minutes || 0).toString() : '',
+        is_vegetarian: from?.is_vegetarian || false,
+        cooking_instructions: from?.cooking_instructions?.join('\n') || '',
+        protein_g: from?.nutrients?.protein_g?.toString() || '',
+        carbs_g: from?.nutrients?.carbs_g?.toString() || '',
+        fat_g: from?.nutrients?.fat_g?.toString() || '',
+        fiber_g: from?.nutrients?.fiber_g?.toString() || '',
     });
     const [applyToAllMonths, setApplyToAllMonths] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -91,24 +102,30 @@ export default function EditMealModal({ meal, mealId, mealType, isOpen, onClose,
     const [isGenerating, setIsGenerating] = useState(false);
     const [error, setError] = useState('');
     const [showSuccess, setShowSuccess] = useState(false);
+    // Whether the last save added a dish (the slot is planned by the time the success shows).
+    const [savedAsNew, setSavedAsNew] = useState(false);
 
     // Track original name to only trigger AI if they change it manually
-    const originalNameRef = useRef(meal.item_name);
+    const originalNameRef = useRef(from?.item_name ?? '');
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!formData.item_name.trim()) {
+            setError(t('editMeal.nameRequired'));
+            return;
+        }
         setLoading(true);
         setError('');
 
         try {
-            const ingredientsList = formData.ingredients.split(',').map((i) => i.trim());
+            const ingredientsList = formData.ingredients.split(',').map((i) => i.trim()).filter(i => i.length > 0);
             const instructionsList = formData.cooking_instructions.trim()
                 ? formData.cooking_instructions.split('\n').map(s => s.trim()).filter(s => s.length > 0)
                 : [];
 
             // Build the base meal object
             const updatedMeal: MealItem = {
-                item_name: formData.item_name,
+                item_name: formData.item_name.trim(),
                 ingredients: ingredientsList,
                 recipe_url: formData.recipe_url,
                 image_url: formData.image_url,
@@ -147,8 +164,7 @@ export default function EditMealModal({ meal, mealId, mealType, isOpen, onClose,
             } as any, householdId, applyToAllMonths, actorFromUser(authUser));
 
             if (success) {
-
-
+                setSavedAsNew(isAdd);
                 if (onRefresh) onRefresh();
                 setShowSuccess(true);
             } else {
@@ -221,7 +237,7 @@ export default function EditMealModal({ meal, mealId, mealType, isOpen, onClose,
                     <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-success-soft text-success" aria-hidden="true">
                         <CheckCircle2 size={28} />
                     </span>
-                    <p className="text-[15px] text-ink">{t('editMeal.successMessage')}</p>
+                    <p className="text-[15px] text-ink">{t(savedAsNew ? 'editMeal.addSuccessMessage' : 'editMeal.successMessage')}</p>
                     <p className="mt-4 flex items-center gap-2 rounded-xl bg-surface-muted px-4 py-3 text-sm font-medium text-ink">
                         <ShoppingCart size={16} className="shrink-0 text-accent-strong" aria-hidden="true" />
                         {t('editMeal.groceryReminder')}
@@ -236,14 +252,14 @@ export default function EditMealModal({ meal, mealId, mealType, isOpen, onClose,
             open={isOpen}
             onClose={onClose}
             dismissible={!isBusy}
-            title={t('mealCard.edit', { meal: mealLabel.toLowerCase() })}
-            description={t('editMeal.subtitle')}
+            title={t(isAdd ? 'mealCard.add' : 'mealCard.edit', { meal: mealLabel.toLowerCase() })}
+            description={t(isAdd ? 'editMeal.addSubtitle' : 'editMeal.subtitle')}
             closeLabel={t('common.close')}
             footer={
                 <>
                     <Button variant="secondary" onClick={onClose} disabled={isBusy}>{t('editMeal.cancelButton')}</Button>
-                    <Button type="submit" form={formId} loading={isBusy} loadingText={busyLabel} disabled={isGenerating}>
-                        {t('editMeal.saveButton')}
+                    <Button type="submit" form={formId} loading={isBusy} loadingText={busyLabel} disabled={isGenerating || (isAdd && !formData.item_name.trim())}>
+                        {t(isAdd ? 'editMeal.addButton' : 'editMeal.saveButton')}
                     </Button>
                 </>
             }
@@ -365,11 +381,11 @@ export default function EditMealModal({ meal, mealId, mealType, isOpen, onClose,
                     </label>
 
                     <fieldset>
-                        <legend className="mb-2 text-sm font-semibold text-ink">{t('editMeal.scopeTitle')}</legend>
+                        <legend className="mb-2 text-sm font-semibold text-ink">{t(isAdd ? 'editMeal.scopeTitleAdd' : 'editMeal.scopeTitle')}</legend>
                         <div className="grid gap-2 sm:grid-cols-2">
                             {([
-                                { all: false, title: t('editMeal.scopeThisDay'), hint: t('editMeal.scopeThisDayHint', { date: mealId }) },
-                                { all: true, title: t('editMeal.scopeEveryMonth'), hint: t('editMeal.scopeEveryMonthHint') },
+                                { all: false, title: t('editMeal.scopeThisDay'), hint: t(isAdd ? 'editMeal.scopeThisDayAddHint' : 'editMeal.scopeThisDayHint', { date: mealId }) },
+                                { all: true, title: t('editMeal.scopeEveryMonth'), hint: t(isAdd ? 'editMeal.scopeEveryMonthAddHint' : 'editMeal.scopeEveryMonthHint', { day: dayOfMonth(mealId) }) },
                             ]).map(opt => (
                                 <label
                                     key={String(opt.all)}

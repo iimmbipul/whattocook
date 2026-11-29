@@ -39,7 +39,8 @@
         "tomorrow": "📅 କାଲି",
         "totalCalories": "ମୋଟ: {{calories}} କ୍ୟାଲୋରି",
         "dayPicker": "ଦିନ ବାଛନ୍ତୁ",
-        "caloriesTotal": "ମୋଟ {{calories}} kcal"
+        "caloriesTotal": "ମୋଟ {{calories}} kcal",
+        "emptyAddHint": "ଏହି ଦିନ ପାଇଁ, କିମ୍ବା ପ୍ରତି ମାସର ଏହି ଦିନ ପାଇଁ ଏକ ଖାଦ୍ୟ ଯୋଗ କରନ୍ତୁ।"
     },
     "mealCard": {
         "breakfast": "ସକାଳ ଜଳଖିଆ",
@@ -60,7 +61,10 @@
         "kcalLeft": "{{amount}} ବଳିଛି",
         "swap": "ଡିସ୍ ବଦଳାନ୍ତୁ",
         "prepTime": "{{minutes}} ମିନିଟ୍",
-        "you": "ଆପଣ"
+        "you": "ଆପଣ",
+        "add": "{{meal}} ଯୋଗ କରନ୍ତୁ",
+        "addShort": "ଯୋଗ କରନ୍ତୁ",
+        "notPlanned": "ଏପର୍ଯ୍ୟନ୍ତ ସ୍ଥିର ହୋଇନାହିଁ"
     },
     "attendingModal": {
         "title": "ଏମାନଙ୍କ ପାଇଁ ରୋଷେଇ",
@@ -105,7 +109,14 @@
         "groceryReminder": "ଦୟାକରି ଅଦ୍ୟତନ ଖାଦ୍ୟ ପାଇଁ କିଣାଣ ଅର୍ଡର କରନ୍ତୁ",
         "gotItButton": "ଠିକ ଅଛି!",
         "failedToUpdate": "ଖାଦ୍ୟ ଅଦ୍ୟତନ ହୋଇପାରିଲା ନାହିଁ। ଦୟାକରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
-        "errorOccurred": "ଏକ ତ୍ରୁଟି ଘଟିଲା। ଦୟାକରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।"
+        "errorOccurred": "ଏକ ତ୍ରୁଟି ଘଟିଲା। ଦୟାକରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+        "addSubtitle": "ଖାଦ୍ୟର ନାମ ଲେଖନ୍ତୁ, ଆମେ ରେସିପି ଓ ପୋଷଣ ତଥ୍ୟ ଭରିଦେବୁ।",
+        "addButton": "ଖାଦ୍ୟ ଯୋଗ କରନ୍ତୁ",
+        "addSuccessMessage": "ଖାଦ୍ୟ ଯୋଗ ହେଲା।",
+        "nameRequired": "ଖାଦ୍ୟର ନାମ ଲେଖନ୍ତୁ।",
+        "scopeTitleAdd": "କେଉଁ ଦିନ ପାଇଁ ଯୋଗ କରିବେ",
+        "scopeThisDayAddHint": "କେବଳ {{date}}।",
+        "scopeEveryMonthAddHint": "ପ୍ରତି ମାସର {{day}} ତାରିଖ, ଯଦି କୌଣସି ତାରିଖର ନିଜସ୍ୱ ଖାଦ୍ୟ ନଥାଏ।"
     },
     "bulk": {
         "title": "ଦାୟିତ୍ୱ ଏକ ସଙ୍ଗେ ନ୍ୟସ୍ତ କରନ୍ତୁ",
@@ -188,7 +199,8 @@
         "groceryOut": "{{actor}} ଜଣାଇଲେ ସରିଗଲା: {{items}}",
         "milkbasketReview": "ମିଲ୍କବାସ୍କେଟ ପାଇଁ ଅନୁମତି ଦରକାର: {{items}}",
         "milkbasketAdded": "ମିଲ୍କବାସ୍କେଟରେ ଯୋଡ଼ାଗଲା: {{items}}",
-        "milkbasketFailed": "ମିଲ୍କବାସ୍କେଟରେ ଯୋଡ଼ି ହେଲା ନାହିଁ: {{items}}"
+        "milkbasketFailed": "ମିଲ୍କବାସ୍କେଟରେ ଯୋଡ଼ି ହେଲା ନାହିଁ: {{items}}",
+        "mealAdded": "{{actor}} {{mealType}} ପାଇଁ {{toName}} ଯୋଗ କଲେ"
     },
     "common": {
         "close": "ବନ୍ଦ କରନ୍ତୁ",
