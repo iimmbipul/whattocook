@@ -27,6 +27,9 @@ export interface DialogProps {
 
 const widths = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl' };
 
+/** Open dialogs, oldest first. */
+const openDialogs: symbol[] = [];
+
 /**
  * Accessible modal: bottom sheet on phones, centred dialog from `sm` up.
  * Handles Escape, focus trapping, focus restore and background scroll lock.
@@ -62,8 +65,12 @@ export function Dialog({
         const panel = panelRef.current;
         const first = initialFocusRef?.current ?? panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
         first?.focus({ preventScroll: true });
+        // With a dialog opened from another (e.g. a confirmation), only the top one handles keys.
+        const token = Symbol('dialog');
+        openDialogs.push(token);
 
         const onKeyDown = (e: KeyboardEvent) => {
+            if (openDialogs[openDialogs.length - 1] !== token) return;
             if (e.key === 'Escape') {
                 if (dismissibleRef.current) {
                     e.stopPropagation();
@@ -91,6 +98,7 @@ export function Dialog({
 
         return () => {
             document.removeEventListener('keydown', onKeyDown);
+            openDialogs.splice(openDialogs.indexOf(token), 1);
             document.body.style.overflow = overflow;
             previouslyFocused?.focus?.({ preventScroll: true });
         };

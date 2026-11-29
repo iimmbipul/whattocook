@@ -98,9 +98,24 @@ function adminEmails(): string[] {
 }
 
 /**
- * App-wide administration (the shared menu templates, the raw JSON editor,
- * credential migration) affects every household, so it is limited to the
- * Google-verified accounts listed in ADMIN_EMAILS — not every household owner.
+ * Whether an identity is a global (app) admin: signed in with Google, not a
+ * cook, and listed in ADMIN_EMAILS.
+ */
+export function isAdminIdentity(user: { email?: string | null; role: UserRole }, amr: AuthMethod): boolean {
+    const email = user.email?.toLowerCase();
+    return amr === 'google' && user.role !== 'cook' && !!email && adminEmails().includes(email);
+}
+
+/** Whether an email is listed in ADMIN_EMAILS (admins can't be suspended from the app). */
+export function isAdminEmail(email: string | null | undefined): boolean {
+    return !!email && adminEmails().includes(email.toLowerCase());
+}
+
+/**
+ * App-wide administration (the global admin dashboard, shared menu templates,
+ * the raw JSON editor, credential migration) affects every household, so it
+ * is limited to the Google-verified accounts listed in ADMIN_EMAILS — not
+ * every household owner.
  */
 export async function authorizeAppAdmin(action: string): Promise<User | null> {
     const session = await getSession();
@@ -108,9 +123,7 @@ export async function authorizeAppAdmin(action: string): Promise<User | null> {
         console.warn(`[authz] ${action}: rejected — not signed in`);
         return null;
     }
-    const email = session.user.email?.toLowerCase();
-    const allowed = session.amr === 'google' && session.user.role !== 'cook' && !!email && adminEmails().includes(email);
-    if (!allowed) {
+    if (!isAdminIdentity(session.user, session.amr)) {
         console.warn(`[authz] ${action}: rejected — uid ${session.user.uid} is not an app admin${adminEmails().length ? '' : ' (ADMIN_EMAILS is not set)'}`);
         return null;
     }
@@ -119,7 +132,5 @@ export async function authorizeAppAdmin(action: string): Promise<User | null> {
 
 export async function isAppAdmin(): Promise<boolean> {
     const session = await getSession();
-    if (!session) return false;
-    const email = session.user.email?.toLowerCase();
-    return session.amr === 'google' && session.user.role !== 'cook' && !!email && adminEmails().includes(email);
+    return !!session && isAdminIdentity(session.user, session.amr);
 }

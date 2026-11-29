@@ -955,30 +955,39 @@ export async function addNoteItems(user: User, items: unknown, now: Date = new D
 
 /* ─── Owner: settings and intervals ──────────────────────────────────── */
 
-export async function getGroceryAdminView(user: User, isAppAdmin: boolean, now: Date = new Date()): Promise<GroceryAdminView | null> {
+/**
+ * The owner's grocery settings. `includeCatalog` adds the shared default
+ * catalogue, which only global admins may see (Global admin → Settings uses
+ * getCatalogRows instead; the house Admin page never asks for it).
+ */
+export async function getGroceryAdminView(user: User, includeCatalog: boolean, now: Date = new Date()): Promise<GroceryAdminView | null> {
     if (!validUser(user) || user.role !== 'user') return null;
     const fs = adminFirestore();
     const today = localTime(now).date;
     const [settings, pantrySnap, catalog] = await Promise.all([
         readSettings(fs, user.householdId),
         fs.collection(pantryPath(user.householdId)).get(),
-        isAppAdmin ? loadCatalog(fs, true) : Promise.resolve(null),
+        includeCatalog ? getCatalogRows() : Promise.resolve(null),
     ]);
     const items = pantrySnap.docs
         .map(d => readPantry(d.id, d.data(), today))
         .map(rec => ({ ...toRow(rec), lastChange: rec.lastChange }))
         .sort(byCategoryThenName);
     const view: GroceryAdminView = { today, settings, items };
-    if (catalog) {
-        const all = new Map<string, CatalogRow>();
-        for (const item of DEFAULT_CATALOG) all.set(item.id, { ...item, overridden: false, hidden: false });
-        for (const [id, o] of catalog.overrides) {
-            const item = catalog.items.get(id) ?? all.get(id);
-            if (item) all.set(id, { ...item, overridden: true, hidden: o.hidden });
-        }
-        view.catalog = [...all.values()].sort((a, b) => categoryOrder(a.category) - categoryOrder(b.category) || a.en.localeCompare(b.en));
-    }
+    if (catalog) view.catalog = catalog;
     return view;
+}
+
+/** The default grocery catalogue with app-admin edits applied. Callers authorize first. */
+export async function getCatalogRows(): Promise<CatalogRow[]> {
+    const catalog = await loadCatalog(adminFirestore(), true);
+    const all = new Map<string, CatalogRow>();
+    for (const item of DEFAULT_CATALOG) all.set(item.id, { ...item, overridden: false, hidden: false });
+    for (const [id, o] of catalog.overrides) {
+        const item = catalog.items.get(id) ?? all.get(id);
+        if (item) all.set(id, { ...item, overridden: true, hidden: o.hidden });
+    }
+    return [...all.values()].sort((a, b) => categoryOrder(a.category) - categoryOrder(b.category) || a.en.localeCompare(b.en));
 }
 
 export async function updateGrocerySettings(user: User, input: unknown): Promise<GroceryResult> {

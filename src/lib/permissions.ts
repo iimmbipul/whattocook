@@ -23,14 +23,6 @@ export function canEditMeal(userRole: UserRole, mealDate: string): boolean {
 }
 
 /**
- * Check if user can manage other users (access admin page)
- * Only 'user' (Owner) can do this.
- */
-export function canManageUsers(userRole: UserRole): boolean {
-    return userRole === 'user';
-}
-
-/**
  * Get formatted date string
  */
 export function getFormattedDate(dateString: string): string {

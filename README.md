@@ -16,7 +16,8 @@ A production-ready Next.js application for managing daily meal plans with Fireba
   - Edit upcoming meals with intuitive modal interface
   - Update ingredients, calories, prep time, and more
   - Automatic role/date permission checks
-- **Admin Panel**: Easy user creation interface at `/admin`
+- **House Admin** (`/admin`, the owner's **Admin** tab): add members and cooks, assign duties, grocery settings, Milkbasket
+- **Global admin** (`/global-admin`, account menu, for `ADMIN_EMAILS`): every household and person, sign-ins, sessions and engagement, suspension, audit log, announcements and platform tools. See [docs/GLOBAL_ADMIN.md](docs/GLOBAL_ADMIN.md)
 - **Responsive Design**: Mobile-first UI with Tailwind CSS
 
 ## 📋 Prerequisites

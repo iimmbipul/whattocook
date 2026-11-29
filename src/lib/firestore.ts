@@ -7,6 +7,7 @@ import { syncMealCalendarAsync } from './calendarSync';
 import { canEditMeal } from './permissions';
 import { getHouseholdMemberIds, resetHouseholdResponsibilities as resetResponsibilitiesFor } from './server/household';
 import { getSessionUser } from './server/currentUser';
+import { recordAdminAction } from './server/audit';
 import {
     authorizeAppAdmin,
     authorizeHousehold,
@@ -1014,7 +1015,8 @@ export async function getAllTemplateMeals(): Promise<MealDocument[]> {
 export async function updateMealDatesToCurrentMonth(): Promise<{ success: boolean; updated: number; error?: string }> {
     try {
         // Rewrites the template shared by every household: app admins only.
-        if (!(await authorizeAppAdmin('updateMealDatesToCurrentMonth'))) {
+        const admin = await authorizeAppAdmin('updateMealDatesToCurrentMonth');
+        if (!admin) {
             return { success: false, updated: 0, error: 'Only app admins (ADMIN_EMAILS) can change the shared templates.' };
         }
 
@@ -1080,6 +1082,7 @@ export async function updateMealDatesToCurrentMonth(): Promise<{ success: boolea
         await batch.commit();
         console.log('Batch update completed successfully!');
 
+        await recordAdminAction(admin, 'maintenance.meal_dates', { type: 'collection', id: 'menu_templates' }, { note: `Updated ${updatedCount} template meals to the current month` });
         return { success: true, updated: updatedCount };
     } catch (error: any) {
         console.error('Error updating meal dates:', error);
@@ -1098,7 +1101,8 @@ export async function updateMealDatesToCurrentMonth(): Promise<{ success: boolea
  */
 export async function copyDailyMenuToTemplates(): Promise<{ success: boolean; copied: number; error?: string }> {
     try {
-        if (!(await authorizeAppAdmin('copyDailyMenuToTemplates'))) {
+        const admin = await authorizeAppAdmin('copyDailyMenuToTemplates');
+        if (!admin) {
             return { success: false, copied: 0, error: 'Only app admins (ADMIN_EMAILS) can change the shared templates.' };
         }
 
@@ -1124,6 +1128,7 @@ export async function copyDailyMenuToTemplates(): Promise<{ success: boolean; co
         await batch.commit();
         console.log(`Copied ${count} documents from ${SOURCE} to ${TEMPLATES_COLLECTION}`);
 
+        await recordAdminAction(admin, 'maintenance.copy_menu', { type: 'collection', id: 'menu_templates' }, { note: `Copied ${count} meals from dailymenu` });
         return { success: true, copied: count };
     } catch (error: any) {
         console.error('Error copying dailymenu to templates:', error);

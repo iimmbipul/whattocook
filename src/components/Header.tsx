@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useId } from 'react';
-import { CalendarDays, LogOut, Package, Settings, ShoppingBasket, User as UserIcon, UtensilsCrossed, type LucideIcon } from 'lucide-react';
+import { CalendarDays, LogOut, Package, Settings, ShieldCheck, ShoppingBasket, User as UserIcon, UtensilsCrossed, type LucideIcon } from 'lucide-react';
 import { useAuth } from './AuthProvider';
 import { logout } from '@/lib/auth';
 import { useLocale } from '@/context/LocaleContext';
@@ -21,7 +21,11 @@ interface NavItem {
     icon: LucideIcon;
 }
 
-/** Top-level destinations; Admin only for household owners. */
+/**
+ * Top-level destinations (header on desktop, bottom tabs on phones). All are
+ * about the person's own household; Admin (house admin) only for its owner.
+ * Global admin is platform-level and lives in the account menu instead.
+ */
 export function useNavItems(): NavItem[] {
     const { user } = useAuth();
     const { t } = useLocale();
@@ -142,6 +146,20 @@ export default function Header() {
                                     <div className="space-y-1.5 px-1 pb-2">
                                         <CopyValue label={t('nav.houseCode')} value={user.houseCode} />
                                         <CopyValue label={t('nav.housePin')} value={user.housePin} />
+                                    </div>
+                                )}
+
+                                {user.appAdmin && (
+                                    <div className="border-t border-line py-1">
+                                        <Link
+                                            href="/global-admin"
+                                            onClick={() => setMenuOpen(false)}
+                                            aria-current={pathname.startsWith('/global-admin') ? 'page' : undefined}
+                                            className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                                        >
+                                            <ShieldCheck size={17} className="text-accent-strong" aria-hidden="true" />
+                                            Global admin
+                                        </Link>
                                     </div>
                                 )}
 

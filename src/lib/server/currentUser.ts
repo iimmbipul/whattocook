@@ -3,6 +3,7 @@ import 'server-only';
 import { randomInt } from 'node:crypto';
 import { db, doc, getDoc, setDoc, type DocumentData } from './db';
 import type { User, UserRole } from '@/types/meal';
+import { accessBlock } from '../platform/logic';
 import {
     clearSessionCookies,
     readSessionCookie,
@@ -72,10 +73,29 @@ export async function ensureHouseCredentials(role: UserRole, uid: string, data: 
     return data;
 }
 
-/** Load the account behind a session from Firestore; null if it no longer exists. */
+/**
+ * Why this account may not be used (set by a global admin), or null: the
+ * person is suspended, or their household is. `data` is the account document
+ * when the caller already has it.
+ */
+export async function accessBlockFor(role: UserRole, uid: string, data?: DocumentData): Promise<'user_suspended' | 'house_suspended' | null> {
+    const account = data ?? (await getDoc(doc(db, collectionForRole(role), uid))).data();
+    if (!account) return null;
+    const householdId = householdIdFor(role, uid, account.linkedUserId);
+    const houseStatus = householdId === uid
+        ? account.houseStatus
+        : (await getDoc(doc(db, USERS_COLLECTION, householdId))).data()?.houseStatus;
+    return accessBlock({ userStatus: account.accountStatus, houseStatus });
+}
+
+/**
+ * Load the account behind a session from Firestore; null if it no longer
+ * exists or is suspended (so renewing the session signs the person out).
+ */
 export async function loadAccount(role: UserRole, uid: string): Promise<User | null> {
     const snap = await getDoc(doc(db, collectionForRole(role), uid));
     if (!snap.exists()) return null;
+    if (await accessBlockFor(role, snap.id, snap.data())) return null;
     const data = await ensureHouseCredentials(role, snap.id, { ...snap.data() });
     return buildUser(role, snap.id, data);
 }
