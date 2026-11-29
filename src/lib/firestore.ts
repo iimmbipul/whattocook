@@ -8,6 +8,7 @@ import { canEditMeal } from './permissions';
 import { getHouseholdMemberIds, resetHouseholdResponsibilities as resetResponsibilitiesFor } from './server/household';
 import { getSessionUser } from './server/currentUser';
 import { recordAdminAction } from './server/audit';
+import { dayTotalCalories, emptyMeal, isPlannedMeal, weekdayOf } from './mealSlots';
 import {
     authorizeAppAdmin,
     authorizeHousehold,
@@ -263,17 +264,19 @@ async function ensureHouseholdDoc(docId: string, householdId: string): Promise<b
     }
 
     if (!fallbackDoc) {
-        // If there's no template, create an empty one so it doesn't crash on updates!
+        // Nothing planned for this day anywhere (adding a meal to an empty
+        // day): start from three unplanned slots, which the dashboard shows
+        // as "Add breakfast" etc.
         fallbackDoc = {
             id: docId,
             date: isFullDate ? docId : "unknown",
-            day_of_week: "Unknown",
+            day_of_week: weekdayOf(docId),
             created_at: serverTimestamp(),
             updated_at: serverTimestamp(),
             total_calories: 0,
-            breakfast: { item_name: 'Not Set', calories: 0, image_url: '', is_vegetarian: false },
-            lunch: { item_name: 'Not Set', calories: 0, image_url: '', is_vegetarian: false },
-            dinner: { item_name: 'Not Set', calories: 0, image_url: '', is_vegetarian: false },
+            breakfast: emptyMeal(),
+            lunch: emptyMeal(),
+            dinner: emptyMeal(),
         };
     }
 
@@ -329,8 +332,10 @@ export async function updateMeal(
         const prevSnap = await getDoc(mealRef);
         const prevData = prevSnap.exists() ? (prevSnap.data() as MealDocument) : null;
 
+        // The day's total follows its meals (it used to keep the old value after an edit).
         await updateDoc(mealRef, {
             ...updates,
+            total_calories: dayTotalCalories({ ...(prevData ?? {}), ...updates }),
             updated_at: serverTimestamp(),
         });
 
@@ -341,6 +346,7 @@ export async function updateMeal(
             if (snap.exists()) {
                 await updateDoc(specificRef, {
                     ...updates,
+                    total_calories: dayTotalCalories({ ...(snap.data() as MealDocument), ...updates }),
                     updated_at: serverTimestamp(),
                 });
             }
@@ -360,7 +366,8 @@ export async function updateMeal(
                     date: isFullDate ? mealId : undefined,
                     mealType: type,
                     payload: {
-                        fromName: prev?.item_name ?? '',
+                        // Empty when the slot had no dish: the bell says "added" instead of "updated".
+                        fromName: isPlannedMeal(prev) ? prev!.item_name : '',
                         toName: next.item_name,
                         applyToAllMonths: applyToAllMonths ? 1 : 0,
                     },

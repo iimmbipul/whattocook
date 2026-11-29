@@ -172,6 +172,13 @@ meal-planner/
 3. Update details in modal
 4. Changes saved to Firestore
 
+**Days with nothing planned.** The owner and members can add a dish to any day from today on; cooks can't.
+- If the day has no meal plan, it offers **Add breakfast**, **Add lunch** and **Add dinner**.
+- If only some meals are planned, each empty one shows **Not planned yet** with an **Add** button.
+- Add uses the same dialog as Edit: type the dish name and the AI fills in the recipe and nutrition.
+- Like Edit, it asks whether the dish is for **this day only**, or for **this day every month** (the household's template for that day of the month). A date with its own dish keeps it.
+- The household gets an "added" notification, and the day's calorie total updates.
+
 ### Call Feature
 - Click "📞 Call" button on any meal card
 - Uses phone number from user's Firestore document

@@ -44,7 +44,8 @@
         "totalCalories": "कुल: {{calories}} कैलोरी",
         "dayPicker": "दिन चुनें",
         "emptyTitle": "इस दिन की कोई भोजन योजना नहीं",
-        "caloriesTotal": "कुल {{calories}} kcal"
+        "caloriesTotal": "कुल {{calories}} kcal",
+        "emptyAddHint": "इस दिन के लिए, या हर महीने के इस दिन के लिए, कोई डिश जोड़ें।"
     },
     "mealCard": {
         "breakfast": "नाश्ता",
@@ -71,7 +72,10 @@
         "eatingCount": "{{count}} खा रहे हैं",
         "cookedBy": "शेफ़",
         "noChef": "अभी कोई शेफ़ नहीं",
-        "you": "आप"
+        "you": "आप",
+        "add": "{{meal}} जोड़ें",
+        "addShort": "जोड़ें",
+        "notPlanned": "अभी तय नहीं"
     },
     "attendingModal": {
         "title": "इनके लिए बना रहे हैं",
@@ -119,7 +123,14 @@
         "groceryReminder": "कृपया अपडेट किए गए भोजन के लिए किराना ऑर्डर करें",
         "gotItButton": "ठीक है!",
         "failedToUpdate": "भोजन अपडेट नहीं हो सका। कृपया पुनः प्रयास करें।",
-        "errorOccurred": "एक त्रुटि हुई। कृपया पुनः प्रयास करें।"
+        "errorOccurred": "एक त्रुटि हुई। कृपया पुनः प्रयास करें।",
+        "addSubtitle": "डिश का नाम लिखें, हम रेसिपी और पोषण की जानकारी भर देंगे।",
+        "addButton": "डिश जोड़ें",
+        "addSuccessMessage": "डिश जुड़ गई।",
+        "nameRequired": "डिश का नाम लिखें।",
+        "scopeTitleAdd": "किसके लिए जोड़ें",
+        "scopeThisDayAddHint": "सिर्फ़ {{date}}।",
+        "scopeEveryMonthAddHint": "हर महीने की {{day}} तारीख़, जब तक किसी तारीख़ की अपनी डिश न हो।"
     },
     "bulk": {
         "title": "जिम्मेदारी थोक में असाइन करें",
@@ -202,7 +213,8 @@
         "groceryOut": "{{actor}} ने बताया, खत्म हो गया: {{items}}",
         "milkbasketReview": "मिल्कबास्केट को मंज़ूरी चाहिए: {{items}}",
         "milkbasketAdded": "मिल्कबास्केट में जोड़ा गया: {{items}}",
-        "milkbasketFailed": "मिल्कबास्केट में नहीं जुड़ सका: {{items}}"
+        "milkbasketFailed": "मिल्कबास्केट में नहीं जुड़ सका: {{items}}",
+        "mealAdded": "{{actor}} ने {{mealType}} के लिए {{toName}} जोड़ा"
     },
     "common": {
         "close": "बंद करें",
