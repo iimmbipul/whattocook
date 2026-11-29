@@ -9,10 +9,12 @@
 
 import { getSessionUser } from '../server/currentUser';
 import { authorizeAppAdmin } from '../server/guards';
+import { recordAdminAction } from '../server/audit';
 import {
     addItem,
     addNoteItems,
     changeCatalogItem,
+    getCatalogRows,
     markItem,
     parseGroceryNote,
     reportStock,
@@ -22,9 +24,15 @@ import {
     setItemTracking,
     updateGrocerySettings,
 } from '../server/grocery';
-import type { GroceryResult, MarkedItem, NoteItem } from './types';
+import type { CatalogRow, GroceryResult, MarkedItem, NoteItem } from './types';
 
 const noSession = { ok: false, error: 'auth' } as const;
+
+/** Global admin: the default grocery catalogue every household starts from (null if not allowed). */
+export async function getGroceryCatalog(): Promise<CatalogRow[] | null> {
+    if (!(await authorizeAppAdmin('getGroceryCatalog'))) return null;
+    return getCatalogRows();
+}
 
 /** Anyone in the household: mark an item Out of stock ('empty') or Full ('full'). */
 export async function markGroceryItem(itemId: string, level: string): Promise<GroceryResult<MarkedItem>> {
@@ -90,12 +98,18 @@ export async function saveGroceryCatalogItem(item: {
     intervalDays: number;
     aliases: string[];
 }): Promise<GroceryResult> {
-    if (!(await authorizeAppAdmin('saveGroceryCatalogItem'))) return { ok: false, error: 'forbidden' };
-    return saveCatalogItem(item);
+    const admin = await authorizeAppAdmin('saveGroceryCatalogItem');
+    if (!admin) return { ok: false, error: 'forbidden' };
+    const result = await saveCatalogItem(item);
+    if (result.ok) await recordAdminAction(admin, 'catalog.save', { type: 'catalog', id: typeof item?.id === 'string' && item.id ? item.id.slice(0, 80) : null, label: typeof item?.en === 'string' ? item.en.slice(0, 80) : null });
+    return result;
 }
 
 /** App admin: hide, show or reset a catalogue item. */
 export async function changeGroceryCatalogItem(id: string, action: 'hide' | 'show' | 'reset'): Promise<GroceryResult> {
-    if (!(await authorizeAppAdmin('changeGroceryCatalogItem'))) return { ok: false, error: 'forbidden' };
-    return changeCatalogItem(id, action);
+    const admin = await authorizeAppAdmin('changeGroceryCatalogItem');
+    if (!admin) return { ok: false, error: 'forbidden' };
+    const result = await changeCatalogItem(id, action);
+    if (result.ok) await recordAdminAction(admin, 'catalog.change', { type: 'catalog', id: typeof id === 'string' ? id.slice(0, 80) : null }, { note: String(action).slice(0, 10) });
+    return result;
 }

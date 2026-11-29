@@ -11,6 +11,7 @@ import { Alert, Field, Select, TextInput } from '@/components/ui/Field';
 import { Skeleton } from '@/components/ui/Spinner';
 import {
     changeGroceryCatalogItem,
+    getGroceryCatalog,
     saveGroceryCatalogItem,
     saveGrocerySettings,
     setGroceryInterval,
@@ -21,7 +22,7 @@ import { CATEGORIES, type Category } from '@/lib/grocery/catalog';
 import type { CatalogRow, GroceryAdminView } from '@/lib/grocery/types';
 import { JarIcon } from './LevelPicker';
 
-/** Admin → Grocery settings (owner), plus the default catalogue (app admin only). */
+/** House Admin → Grocery settings (owner, own household). */
 export default function GroceryAdmin() {
     const [view, setView] = useState<GroceryAdminView | null | undefined>(undefined);
     const reload = () => loadGroceryAdminView().then(setView);
@@ -37,12 +38,24 @@ export default function GroceryAdmin() {
 
     if (view === undefined) return <Skeleton className="h-48 rounded-2xl" />;
     if (!view) return null;
-    return (
-        <>
-            <GrocerySettings view={view} onChanged={reload} />
-            {view.catalog && <CatalogEditor rows={view.catalog} onChanged={reload} />}
-        </>
-    );
+    return <GrocerySettings view={view} onChanged={reload} />;
+}
+
+/** Global admin → Settings: the default grocery catalogue shared by every household. */
+export function GroceryCatalogAdmin() {
+    const [rows, setRows] = useState<CatalogRow[] | null | undefined>(undefined);
+    const reload = () => getGroceryCatalog().then(setRows).catch(() => setRows(null));
+    useEffect(() => {
+        let alive = true;
+        getGroceryCatalog().then(r => { if (alive) setRows(r); }).catch(() => { if (alive) setRows(null); });
+        return () => {
+            alive = false;
+        };
+    }, []);
+
+    if (rows === undefined) return <Skeleton className="h-48 rounded-2xl" />;
+    if (!rows) return null;
+    return <CatalogEditor rows={rows} onChanged={reload} />;
 }
 
 function GrocerySettings({ view, onChanged }: { view: GroceryAdminView; onChanged: () => void }) {

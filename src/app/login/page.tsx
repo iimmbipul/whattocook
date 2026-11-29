@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { getRedirectResult, signInWithPopup, signInWithRedirect, type User as FirebaseUser, type UserCredential } from 'firebase/auth';
 import { auth, googleProvider } from '@/lib/firebaseAuth';
 import { loginWithGoogle, loginWithPhoneAndPin } from '@/lib/auth';
+import { reportSignInProblem } from '@/lib/activityClient';
 import {
     afterPopupFailure,
     chromeIntentUrl,
@@ -138,6 +139,8 @@ export default function LoginPage() {
         setLoading(false);
         if (problem === 'superseded') return;
         console.warn('[login] Google sign-in did not finish:', signInErrorCode(err) || err);
+        // Counted (by problem only) for the global admin's sign-in statistics.
+        reportSignInProblem(problem);
         switch (problem) {
             case 'closed':
                 setMessage({ tone: 'warning', text: t(canUseSameTab ? 'login.googleClosed' : 'login.googleClosedBrowser') });

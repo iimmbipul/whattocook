@@ -96,6 +96,12 @@ export interface User {
    * server only accepts it through restoreSession(), which verifies it.
    */
   sessionToken?: string;
+  /**
+   * Display only: whether to show the Global admin link (ADMIN_EMAILS, Google
+   * sign-in). Not part of the signed session; every global admin action is
+   * authorized on the server.
+   */
+  appAdmin?: boolean;
 }
 
 export type NotificationType =

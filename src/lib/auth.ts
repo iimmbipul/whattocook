@@ -12,6 +12,7 @@ import {
     clearPendingSignup,
     clearSessionCookies,
     readPendingSignup,
+    readSessionCookie,
     readSessionCookieWithToken,
     verifySessionToken,
     writePendingSignup,
@@ -24,6 +25,7 @@ import {
     COOKS_COLLECTION,
     MEMBERS_COLLECTION,
     USERS_COLLECTION,
+    accessBlockFor,
     buildUser,
     collectionForRole,
     ensureHouseCredentials,
@@ -33,7 +35,23 @@ import {
     randomDigits,
     randomLetters,
 } from './server/currentUser';
-import { authorizeHousehold, isAppAdmin, isSafeDocId } from './server/guards';
+import { authorizeHousehold, isAdminIdentity, isAppAdmin, isSafeDocId } from './server/guards';
+import { recordHouseEvent, recordLogin, recordLoginFailure, recordLogout } from './server/tracking';
+import { actorFromUser } from './actor';
+import { accessBlock } from './platform/logic';
+
+/** What a suspended person is told when they try to sign in. */
+const BLOCKED_MESSAGE = {
+    user_suspended: 'This account has been suspended. Please contact the app admin.',
+    house_suspended: 'This household has been suspended. Please contact the app admin.',
+} as const;
+
+/** The user as sent to the browser, with the display-only global admin flag. */
+function forClient(user: User, amr: AuthMethod): User {
+    return { ...user, appAdmin: isAdminIdentity(user, amr) };
+}
+
+const identityOf = (user: User) => ({ uid: user.uid, role: user.role, householdId: user.householdId });
 
 /** Diet categories offered in onboarding and on the profile page. */
 const DIET_CATEGORIES = ['Healthy', 'Vegan', 'Indian', 'Balanced', 'Protein-Heavy', 'Flexible'];
@@ -74,13 +92,17 @@ async function findAccountByEmail(email: string): Promise<FoundAccount | null> {
     return null;
 }
 
-/** Issue a session for an existing account and return the user (with its session token). */
+/**
+ * Issue a session for an existing account after a real sign-in, and return
+ * the user (with its session token). Callers check accessBlockFor first.
+ */
 async function startSession(role: UserRole, uid: string, data: DocumentData, amr: AuthMethod): Promise<User> {
     await ensureHouseCredentials(role, uid, data);
     const user = buildUser(role, uid, data);
     const sessionToken = await writeSessionCookie(user, amr);
     await clearPendingSignup();
-    return { ...user, sessionToken };
+    await recordLogin(identityOf(user), amr);
+    return forClient({ ...user, sessionToken }, amr);
 }
 
 export type GoogleLoginResult =
@@ -100,6 +122,7 @@ export async function loginWithGoogle(idToken: string): Promise<GoogleLoginResul
     try {
         const identity = await verifyGoogleIdentityToken(idToken);
         if (!identity) {
+            await recordLoginFailure('google', 'verify_failed');
             return { status: 'error', error: 'We could not verify your Google sign-in. Please try again.' };
         }
 
@@ -111,6 +134,11 @@ export async function loginWithGoogle(idToken: string): Promise<GoogleLoginResul
 
         const { role, snap } = account;
         const data: DocumentData = { ...snap.data() };
+        const block = await accessBlockFor(role, snap.id, data);
+        if (block) {
+            await recordLoginFailure('google', 'suspended', { uid: snap.id, role, householdId: householdIdFor(role, snap.id, data.linkedUserId) });
+            return { status: 'error', error: BLOCKED_MESSAGE[block] };
+        }
         const updates: DocumentData = {};
         if (identity.name && data.displayName !== identity.name) updates.displayName = identity.name;
         if (identity.picture && data.photoURL !== identity.picture) updates.photoURL = identity.picture;
@@ -122,6 +150,7 @@ export async function loginWithGoogle(idToken: string): Promise<GoogleLoginResul
         return { status: 'ok', user: await startSession(role, snap.id, data, 'google') };
     } catch (error) {
         console.error('Google login error:', error);
+        await recordLoginFailure('google', 'server_error');
         return { status: 'error', error: 'Sign-in failed. Please try again.' };
     }
 }
@@ -150,6 +179,7 @@ export async function createNewHousehold(email: string, category?: string, displ
         // Already registered (double submit, or invited meanwhile) — just sign in.
         const existing = await findAccountByEmail(pending.email);
         if (existing) {
+            if (await accessBlockFor(existing.role, existing.snap.id, existing.snap.data())) return null;
             return await startSession(existing.role, existing.snap.id, { ...existing.snap.data() }, 'google');
         }
 
@@ -248,7 +278,9 @@ export async function createNewHousehold(email: string, category?: string, displ
         const user = buildUser('user', householdId, newUserData);
         const sessionToken = await writeSessionCookie(user, 'google');
         await clearPendingSignup();
-        return { ...user, sessionToken };
+        await recordHouseEvent('house_created', identityOf(user));
+        await recordLogin(identityOf(user), 'google');
+        return forClient({ ...user, sessionToken }, 'google');
     } catch (error) {
         console.error('Create new household error:', error);
         return null;
@@ -269,6 +301,8 @@ export async function joinHousehold(email: string, houseCode: string, housePin: 
 
         const existing = await findAccountByEmail(pending.email);
         if (existing) {
+            const block = await accessBlockFor(existing.role, existing.snap.id, existing.snap.data());
+            if (block) return { success: false, error: BLOCKED_MESSAGE[block] };
             const user = await startSession(existing.role, existing.snap.id, { ...existing.snap.data() }, 'google');
             return { success: true, user };
         }
@@ -290,6 +324,9 @@ export async function joinHousehold(email: string, houseCode: string, housePin: 
 
         const ownerDoc = querySnapshot.docs[0];
         const ownerId = ownerDoc.id;
+        if (accessBlock({ houseStatus: ownerDoc.data().houseStatus })) {
+            return { success: false, error: BLOCKED_MESSAGE.house_suspended };
+        }
 
         // Create the new member
         const newMemberData = {
@@ -313,8 +350,10 @@ export async function joinHousehold(email: string, houseCode: string, housePin: 
         const user = buildUser('member', docRef.id, newMemberData);
         const sessionToken = await writeSessionCookie(user, 'google');
         await clearPendingSignup();
+        await recordHouseEvent('house_joined', identityOf(user));
+        await recordLogin(identityOf(user), 'google');
 
-        return { success: true, user: { ...user, sessionToken } };
+        return { success: true, user: forClient({ ...user, sessionToken }, 'google') };
     } catch (error) {
         console.error('Join household error:', error);
         return { success: false, error: 'An error occurred while joining.' };
@@ -407,14 +446,28 @@ export async function loginWithPhoneAndPin(phoneNumber: string, pin: string): Pr
         );
         if (querySnapshot.empty) {
             await dummyVerify(pin);
+            await recordLoginFailure('pin', 'unknown_account');
             return null; // Cook not found or invalid PIN
         }
 
         for (const cookDoc of querySnapshot.docs) {
+            const data = cookDoc.data();
+            const lockedUntil = toMillis(data.authLockedUntil);
             if (await checkCredential(cookDoc, pin, 'pin')) {
-                return await startSession('cook', cookDoc.id, { ...cookDoc.data() }, 'pin');
+                const block = await accessBlockFor('cook', cookDoc.id, data);
+                if (block) {
+                    await recordLoginFailure('pin', 'suspended', { uid: cookDoc.id, role: 'cook', householdId: householdIdFor('cook', cookDoc.id, data.linkedUserId) });
+                    return null;
+                }
+                return await startSession('cook', cookDoc.id, { ...data }, 'pin');
+            }
+            if (querySnapshot.size === 1) {
+                const reason = lockedUntil && lockedUntil > Date.now() ? 'locked' : 'bad_credentials';
+                await recordLoginFailure('pin', reason, { uid: cookDoc.id, role: 'cook', householdId: householdIdFor('cook', cookDoc.id, data.linkedUserId) });
+                return null;
             }
         }
+        await recordLoginFailure('pin', 'bad_credentials');
         return null;
     } catch (error) {
         console.error('Cook Login error:', error);
@@ -426,6 +479,8 @@ export async function loginWithPhoneAndPin(phoneNumber: string, pin: string): Pr
  * Logout
  */
 export async function logout(): Promise<void> {
+    const session = await readSessionCookie().catch(() => null);
+    await recordLogout(session ? identityOf(session.user as User) : null);
     await clearSessionCookies();
     await clearPendingSignup();
 }
@@ -462,14 +517,16 @@ async function renewSession(session: VerifiedSession, originalToken?: string): P
     } catch (error) {
         console.error('Session refresh: account lookup failed; keeping current session', error);
         if (originalToken) await writeSessionTokenCookie(originalToken);
-        return { ...session.user, sessionToken: originalToken };
+        return forClient({ ...session.user, sessionToken: originalToken } as User, session.amr);
     }
     if (!account) {
+        // Removed, or suspended by a global admin.
         await clearSessionCookies();
         return null;
     }
+    // Renewing the cookie is not a sign-in, so it isn't recorded as one.
     const sessionToken = await writeSessionCookie(account, session.amr, session.authAt);
-    return { ...account, sessionToken };
+    return forClient({ ...account, sessionToken }, session.amr);
 }
 
 /**
@@ -596,6 +653,9 @@ export async function createUser(
 
         // Create new user document in correct collection
         const docRef = await addDoc(collection(db, targetCollection), userData);
+        if (role === 'member' || role === 'cook') {
+            await recordHouseEvent('member_added', { uid: docRef.id, role, householdId: access.householdId }, access.actor);
+        }
 
         // When a member or cook joins, rebalance cooking duties across the household.
         if (role === 'member' || role === 'cook') {
@@ -714,8 +774,6 @@ export async function getAllHouseholdMembers(): Promise<{ uid: string; email: st
         addLinked(memberSnap, 'member');
         addLinked(cookSnap, 'cook');
 
-        console.log(`[Prod Debug] Fetched all household members for UID: ${currentUser.uid}, Computed Household ID: ${householdId}, Total Members Found: ${members.length}`);
-
         return members;
     } catch (error) {
         console.error('Error fetching household members:', error);
@@ -752,6 +810,7 @@ export async function removeHouseholdMember(
 
         await deleteDoc(memberRef);
         await clearMemberAssignments(currentUser.uid, memberUid);
+        await recordHouseEvent('member_removed', { uid: memberUid, role: memberRole, householdId: currentUser.uid }, actorFromUser(currentUser));
 
         return { success: true };
     } catch (error) {

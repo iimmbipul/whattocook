@@ -5,6 +5,7 @@ import { useLocale } from '@/context/LocaleContext';
 import { cn } from '@/lib/cn';
 import Header, { MobileTabBar } from './Header';
 import MealFeedback from './ratings/MealFeedback';
+import AnnouncementBanner from './AnnouncementBanner';
 
 /**
  * Shared page frame for signed-in screens: skip link, header (desktop nav),
@@ -26,6 +27,7 @@ export default function AppShell({ children, wide = false }: { children: ReactNo
                 tabIndex={-1}
                 className={cn('mx-auto w-full px-4 pb-28 pt-5 outline-none sm:px-6 sm:pb-16 sm:pt-8', wide ? 'max-w-5xl' : 'max-w-3xl')}
             >
+                <AnnouncementBanner />
                 {children}
             </main>
             <MobileTabBar />

@@ -2,18 +2,23 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { refreshSession, restoreSession } from '@/lib/auth';
+import { sendHeartbeat } from '@/lib/activityClient';
+import { HEARTBEAT_INTERVAL_MS, type Announcement } from '@/lib/platform/logic';
 import { User } from '@/types/meal';
 
 interface AuthContextType {
     user: User | null;
     loading: boolean;
     setUser: (user: User | null) => void;
+    /** The platform announcement from global admins, if one is live. */
+    announcement: Announcement | null;
 }
 
 const AuthContext = createContext<AuthContextType>({
     user: null,
     loading: true,
     setUser: () => { },
+    announcement: null,
 });
 
 export function useAuth() {
@@ -139,8 +144,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
     }, [user]);
 
+    // 3) While signed in and the app is visible, send a heartbeat every few
+    //    minutes: it measures visits for the global admin, signs out someone
+    //    who was removed or suspended, and brings the platform announcement.
+    //    It is a plain fetch (POST /api/activity), not a server action, so it
+    //    can't cancel the navigation that follows a sign-in.
+    const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+    const uid = user?.uid;
+    useEffect(() => {
+        if (!uid || loading) return;
+        let stopped = false;
+        const beat = async () => {
+            if (document.visibilityState !== 'visible') return;
+            const result = await sendHeartbeat();
+            if (stopped || !result) return;
+            setAnnouncement(result.announcement);
+            if (result.signedOut) {
+                localStorage.removeItem(STORAGE_KEY);
+                setUser(null);
+            }
+        };
+        beat();
+        const timer = window.setInterval(beat, HEARTBEAT_INTERVAL_MS);
+        const onVisible = () => { if (document.visibilityState === 'visible') beat(); };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            stopped = true;
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [uid, loading]);
+
     return (
-        <AuthContext.Provider value={{ user, loading, setUser: setUserFromPage }}>
+        <AuthContext.Provider value={{ user, loading, setUser: setUserFromPage, announcement }}>
             {children}
         </AuthContext.Provider>
     );

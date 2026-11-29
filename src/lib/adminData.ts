@@ -1,8 +1,9 @@
 'use server';
 
 import { db, collection, deleteField, doc, getDocs, writeBatch, type DocumentData, type WriteBatch } from './server/db';
-import { authorizeAppAdmin, isAppAdmin, isSafeDocId } from './server/guards';
+import { authorizeAppAdmin, isSafeDocId } from './server/guards';
 import { hashSecret, isHashedSecret } from './server/password';
+import { recordAdminAction } from './server/audit';
 
 /**
  * App-admin tools: the raw JSON collection editor and the one-time
@@ -25,10 +26,6 @@ const PROTECTED_FIELDS = ['password', 'passwordHash', 'pin', 'pinHash', 'googleC
 
 const MAX_BATCH_OPS = 400;
 const NOT_ADMIN = 'Only app admins (ADMIN_EMAILS) can use this tool.';
-
-export async function getAdminCapabilities(): Promise<{ appAdmin: boolean }> {
-    return { appAdmin: await isAppAdmin() };
-}
 
 export async function adminLoadCollection(
     name: string,
@@ -60,7 +57,8 @@ export async function adminReplaceCollection(
     json: string,
 ): Promise<{ ok: true; written: number; deleted: number } | { ok: false; error: string }> {
     try {
-        if (!(await authorizeAppAdmin('adminReplaceCollection'))) return { ok: false, error: NOT_ADMIN };
+        const admin = await authorizeAppAdmin('adminReplaceCollection');
+        if (!admin) return { ok: false, error: NOT_ADMIN };
         if (!EDITABLE_COLLECTIONS.includes(name)) return { ok: false, error: 'Unknown collection.' };
 
         let parsed: unknown;
@@ -126,6 +124,7 @@ export async function adminReplaceCollection(
         }
         if (ops > 0) batches.push(batch);
         for (const b of batches) await b.commit();
+        await recordAdminAction(admin, 'maintenance.json_replace', { type: 'collection', id: name }, { note: `Wrote ${writes.length}, deleted ${deletions.length}` });
 
         return { ok: true, written: writes.length, deleted: deletions.length };
     } catch (error) {
@@ -155,7 +154,8 @@ export async function migrateStoredCredentials(dryRun: boolean = false): Promise
 }> {
     const result = { ok: false, migrated: 0, alreadyHashed: 0, skipped: 0 };
     try {
-        if (!(await authorizeAppAdmin('migrateStoredCredentials'))) return { ...result, error: NOT_ADMIN };
+        const admin = await authorizeAppAdmin('migrateStoredCredentials');
+        if (!admin) return { ...result, error: NOT_ADMIN };
 
         for (const name of ['users', 'members', 'cooks']) {
             const snap = await getDocs(collection(db, name));
@@ -200,6 +200,7 @@ export async function migrateStoredCredentials(dryRun: boolean = false): Promise
             }
             if (ops > 0) await batch.commit();
         }
+        if (!dryRun) await recordAdminAction(admin, 'maintenance.hash_credentials', { type: 'platform', id: 'credentials' }, { note: `Hashed ${result.migrated}, already hashed ${result.alreadyHashed}, skipped ${result.skipped}` });
         return { ...result, ok: true };
     } catch (error) {
         console.error('migrateStoredCredentials failed', error);

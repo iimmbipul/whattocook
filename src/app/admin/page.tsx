@@ -1,12 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CalendarDays, KeyRound, RefreshCw, Copy as CopyIcon, UserPlus, Wrench } from 'lucide-react';
+import { CalendarDays, ShieldCheck, UserPlus } from 'lucide-react';
 import { createUser, getAllHouseholdMembers } from '@/lib/auth';
-import { updateMealDatesToCurrentMonth } from '@/lib/firestore';
-import AdminJsonEditor from '@/components/AdminJsonEditor';
-import { getAdminCapabilities, migrateStoredCredentials } from '@/lib/adminData';
 import { UserRole } from '@/types/meal';
 import BulkResponsibilityManager from '@/components/BulkResponsibilityManager';
 import GroceryAdmin from '@/components/grocery/GroceryAdmin';
@@ -20,13 +18,17 @@ import { Section } from '@/components/ui/Card';
 import { Alert, Field, Select, TextInput } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
 import { PageLoader } from '@/components/ui/Spinner';
-import { useConfirm } from '@/components/ui/ConfirmDialog';
 
+/**
+ * House Admin: what the household owner manages for their own household —
+ * people, cooking duties, grocery settings and Milkbasket. Platform-wide tools
+ * (shared menu templates, the database editor, credential hashing, the default
+ * grocery catalogue, creating other households) live in Global admin.
+ */
 export default function AdminPage() {
     const router = useRouter();
     const { t } = useLocale();
     const { user, loading: authLoading } = useAuth();
-    const { confirm, dialog } = useConfirm();
 
     const [formData, setFormData] = useState({
         email: '',
@@ -38,30 +40,20 @@ export default function AdminPage() {
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
 
-    const [mealUpdateLoading, setMealUpdateLoading] = useState(false);
-    const [mealUpdateError, setMealUpdateError] = useState('');
-    const [mealUpdateSuccess, setMealUpdateSuccess] = useState('');
-
     const [selectedDates, setSelectedDates] = useState<Date[]>([new Date()]);
     const [members, setMembers] = useState<{ uid: string; email: string; role: string; label: string }[]>([]);
 
-    // Shared-template tools and the raw DB editor are for app admins only
-    // (ADMIN_EMAILS); the server enforces this, the flag just hides the UI.
-    const [appAdmin, setAppAdmin] = useState(false);
-    const [credentialMigration, setCredentialMigration] = useState<{ busy: boolean; message: string; ok?: boolean }>({ busy: false, message: '' });
-
-    // Guard: only 'user' (owner) role can access admin
+    // Only the owner ('user' role) manages the household. The server layout and
+    // every server action enforce this; this just avoids rendering for others.
     useEffect(() => {
         if (authLoading) return; // wait for auth to resolve
         if (!user || user.role !== 'user') {
             router.push('/');
             return;
         }
-        // Load members list once access is confirmed
         getAllHouseholdMembers().then((list) => {
             setMembers(list);
         });
-        getAdminCapabilities().then(c => setAppAdmin(c.appAdmin)).catch(() => setAppAdmin(false));
     }, [user, authLoading, router]);
 
     const handleDateToggle = (date: Date) => {
@@ -87,7 +79,7 @@ export default function AdminPage() {
                 formData.password,
                 formData.role,
                 formData.phoneNumber,
-                (formData.role === 'member' || formData.role === 'cook') ? user?.uid : undefined
+                user?.uid
             );
 
             if (result.success) {
@@ -101,100 +93,11 @@ export default function AdminPage() {
             } else {
                 setError(result.error || 'Failed to create user');
             }
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Error creating user:', err);
-            setError(err.message || 'Failed to create user');
+            setError(err instanceof Error ? err.message : 'Failed to create user');
         } finally {
             setLoading(false);
-        }
-    };
-
-    const handleUpdateMealDates = async () => {
-        const ok = await confirm({
-            title: t('admin.updateDatesButton'),
-            message: t('admin.confirmUpdateDates'),
-            confirmLabel: t('admin.updateDatesButton'),
-            tone: 'danger',
-        });
-        if (!ok) return;
-
-        setMealUpdateLoading(true);
-        setMealUpdateError('');
-        setMealUpdateSuccess('');
-
-        try {
-            const result = await updateMealDatesToCurrentMonth();
-
-            if (result.success) {
-                setMealUpdateSuccess(`Updated ${result.updated} meals to the current month.`);
-            } else {
-                setMealUpdateError(result.error || 'Failed to update meal dates');
-            }
-        } catch (err: any) {
-            setMealUpdateError(err.message || 'Failed to update meal dates');
-        } finally {
-            setMealUpdateLoading(false);
-        }
-    };
-
-    const handleCopyDailyMenu = async () => {
-        const ok = await confirm({
-            title: 'Copy daily menu to templates?',
-            message: 'Existing templates with the same day IDs are overwritten.',
-            confirmLabel: 'Copy to templates',
-            tone: 'danger',
-        });
-        if (!ok) return;
-        setMealUpdateLoading(true);
-        setMealUpdateError('');
-        setMealUpdateSuccess('');
-        try {
-            const { copyDailyMenuToTemplates } = await import('@/lib/firestore');
-            const result = await copyDailyMenuToTemplates();
-            if (result.success) {
-                setMealUpdateSuccess(`Copied ${result.copied} meals to templates.`);
-            } else {
-                setMealUpdateError(result.error || 'Failed to copy templates');
-            }
-        } catch (e: any) {
-            setMealUpdateError(e.message || 'Failed to copy templates');
-        } finally {
-            setMealUpdateLoading(false);
-        }
-    };
-
-    const handleMigrateCredentials = async () => {
-        setCredentialMigration({ busy: true, message: '' });
-        try {
-            const preview = await migrateStoredCredentials(true);
-            if (!preview.ok) {
-                setCredentialMigration({ busy: false, ok: false, message: preview.error ?? 'Migration failed' });
-                return;
-            }
-            if (preview.migrated === 0) {
-                setCredentialMigration({ busy: false, ok: true, message: `Nothing to migrate (${preview.alreadyHashed} already hashed, ${preview.skipped} skipped).` });
-                return;
-            }
-            const ok = await confirm({
-                title: `Hash ${preview.migrated} stored credential${preview.migrated === 1 ? '' : 's'}?`,
-                message: 'Plaintext passwords and PINs are replaced with salted hashes and deleted. This cannot be undone.',
-                confirmLabel: 'Hash credentials',
-                tone: 'danger',
-            });
-            if (!ok) {
-                setCredentialMigration({ busy: false, message: '' });
-                return;
-            }
-            const result = await migrateStoredCredentials(false);
-            setCredentialMigration({
-                busy: false,
-                ok: result.ok,
-                message: result.ok
-                    ? `Hashed ${result.migrated} record(s); ${result.alreadyHashed} were already hashed; ${result.skipped} skipped (no usable value).`
-                    : result.error ?? 'Migration failed',
-            });
-        } catch (err) {
-            setCredentialMigration({ busy: false, ok: false, message: err instanceof Error ? err.message : 'Migration failed' });
         }
     };
 
@@ -206,11 +109,10 @@ export default function AdminPage() {
 
     return (
         <AppShell>
-            {dialog}
             <PageHeader title={t('nav.admin')} subtitle={t('admin.userManagementDesc')} />
 
             <div className="space-y-4">
-                {/* Add people */}
+                {/* Add people to this household */}
                 <Section icon={<UserPlus size={18} />} title={t('admin.userManagementTitle')}>
                     <form onSubmit={handleSubmit} className="space-y-4">
                         {error && <Alert tone="error">{error}</Alert>}
@@ -219,7 +121,6 @@ export default function AdminPage() {
                         <Field label={t('admin.roleLabel')} required>
                             <Select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole })}>
                                 <option value="member">{t('admin.roleMember')}</option>
-                                {appAdmin && <option value="user">{t('admin.roleOwner')}</option>}
                                 <option value="cook">{t('admin.roleCook')}</option>
                             </Select>
                         </Field>
@@ -270,59 +171,24 @@ export default function AdminPage() {
                     </div>
                 </Section>
 
-                {/* Grocery settings (owner) and the default catalogue (app admin) */}
+                {/* Grocery settings for this household */}
                 <GroceryAdmin />
 
-                {/* Milkbasket auto-order (owner; households in MB_HOUSEHOLD_IDS) */}
+                {/* Milkbasket auto-order (households in MB_HOUSEHOLD_IDS) */}
                 <MilkbasketAdmin />
 
-                {/* App-admin maintenance (shared templates) */}
-                {appAdmin ? (
-                    <>
-                        <Section icon={<Wrench size={18} />} tone="danger" title="Maintenance" description="App-admin tools that change shared data. Each asks for confirmation.">
-                            <div className="space-y-3">
-                                {mealUpdateError && <Alert tone="error">{mealUpdateError}</Alert>}
-                                {mealUpdateSuccess && <Alert tone="success">{mealUpdateSuccess}</Alert>}
-
-                                <div className="flex flex-col gap-3 rounded-xl border border-line p-4 sm:flex-row sm:items-center sm:justify-between">
-                                    <div>
-                                        <p className="text-sm font-semibold text-ink">{t('admin.mealDateTitle')}</p>
-                                        <p className="text-sm text-ink-muted">{t('admin.mealDateDesc')}</p>
-                                    </div>
-                                    <Button variant="danger-soft" size="sm" className="shrink-0" loading={mealUpdateLoading} leadingIcon={<RefreshCw size={14} aria-hidden="true" />} onClick={handleUpdateMealDates}>
-                                        Update dates
-                                    </Button>
-                                </div>
-
-                                <div className="flex flex-col gap-3 rounded-xl border border-line p-4 sm:flex-row sm:items-center sm:justify-between">
-                                    <div>
-                                        <p className="text-sm font-semibold text-ink">Copy daily menu to templates</p>
-                                        <p className="text-sm text-ink-muted">One-time copy of <code className="rounded bg-surface-muted px-1 text-[13px]">dailymenu</code> into <code className="rounded bg-surface-muted px-1 text-[13px]">menu_templates</code>.</p>
-                                    </div>
-                                    <Button variant="danger-soft" size="sm" className="shrink-0" loading={mealUpdateLoading} leadingIcon={<CopyIcon size={14} aria-hidden="true" />} onClick={handleCopyDailyMenu}>
-                                        Copy menu
-                                    </Button>
-                                </div>
-
-                                <div className="flex flex-col gap-3 rounded-xl border border-line p-4 sm:flex-row sm:items-center sm:justify-between">
-                                    <div>
-                                        <p className="text-sm font-semibold text-ink">Hash stored passwords &amp; PINs</p>
-                                        <p className="text-sm text-ink-muted">Replaces any plaintext credentials with salted hashes. Accounts also migrate when they next sign in.</p>
-                                    </div>
-                                    <Button variant="danger-soft" size="sm" className="shrink-0" loading={credentialMigration.busy} leadingIcon={<KeyRound size={14} aria-hidden="true" />} onClick={handleMigrateCredentials}>
-                                        Hash credentials
-                                    </Button>
-                                </div>
-                                {credentialMigration.message && (
-                                    <Alert tone={credentialMigration.ok === false ? 'error' : 'info'}>{credentialMigration.message}</Alert>
-                                )}
-                            </div>
-                        </Section>
-
-                        <AdminJsonEditor />
-                    </>
-                ) : (
-                    <p className="px-1 text-xs text-ink-muted">Shared menu templates and the database editor are limited to app admins.</p>
+                {/* Platform tools moved out of the house Admin page. */}
+                {user.appAdmin && (
+                    <Link
+                        href="/global-admin"
+                        className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-5 py-4 text-sm shadow-card transition-colors hover:bg-surface-muted"
+                    >
+                        <ShieldCheck size={18} className="shrink-0 text-accent-strong" aria-hidden="true" />
+                        <span className="min-w-0">
+                            <span className="block font-semibold text-ink">Global admin</span>
+                            <span className="block text-ink-muted">Shared menu templates, the grocery catalogue, the database editor and every household are there now.</span>
+                        </span>
+                    </Link>
                 )}
             </div>
         </AppShell>
