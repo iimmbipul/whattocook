@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyRound, PlugZap, ShoppingCart } from 'lucide-react';
 import { useLocale } from '@/context/LocaleContext';
-import { Section } from '@/components/ui/Card';
+import { Card, Section } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CopyValue } from '@/components/ui/CopyValue';
@@ -91,15 +91,12 @@ export default function MilkbasketAdmin() {
         );
     }
 
+    // Households without auto-order see only their ID (what MB_HOUSEHOLD_IDS needs to turn it on).
     if (!view.allowed) {
         return (
-            <Section icon={<ShoppingCart size={18} />} title={t('milkbasket.title')} description={t('milkbasket.description')}>
-                <div className="space-y-3">
-                    <p className="text-sm font-semibold text-ink">{t('milkbasket.notAllowed.title')}</p>
-                    <p className="text-sm text-ink-muted">{t('milkbasket.notAllowed.body')}</p>
-                    <CopyValue label={t('milkbasket.notAllowed.householdId')} value={view.householdId} />
-                </div>
-            </Section>
+            <Card className="p-3">
+                <CopyValue label={t('milkbasket.notAllowed.householdId')} value={view.householdId} />
+            </Card>
         );
     }
 
