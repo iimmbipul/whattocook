@@ -4,7 +4,8 @@ import {
     db, collection, query, where, getDocs, addDoc, getCountFromServer, doc, getDoc, writeBatch, serverTimestamp, setDoc, deleteDoc, updateDoc, deleteField, increment, Timestamp, type DocumentData, type QueryDocumentSnapshot,
 } from './server/db';
 import { User, UserRole } from '@/types/meal';
-import { generate30DayPlan, MonthlyPlanDay } from './ai';
+import { generate30DayPlan } from './ai';
+import { householdDaysFromPlan, type PlanDay } from './planDays';
 import { resetHouseholdResponsibilities, clearMemberAssignments } from './server/household';
 import { verifyGoogleIdentityToken } from './server/idToken';
 import { dummyVerify, hashSecret, verifySecret } from './server/password';
@@ -204,14 +205,14 @@ export async function createNewHousehold(email: string, category?: string, displ
         // If a category was provided, generate 30 days of meals
         if (dietCategory) {
             try {
-                let plan: MonthlyPlanDay[] = [];
+                let plan: PlanDay[] = [];
                 const categoryDocId = dietCategory.toLowerCase().trim();
                 const categoryTemplateRef = doc(db, 'category_templates', categoryDocId);
                 const categoryTemplateSnap = await getDoc(categoryTemplateRef);
 
                 if (categoryTemplateSnap.exists()) {
                     // Use static template data from Firestore
-                    plan = categoryTemplateSnap.data().plan as MonthlyPlanDay[];
+                    plan = categoryTemplateSnap.data().plan as PlanDay[];
                 } else {
                     // Generate using AI and save statically for future users
                     plan = await generate30DayPlan(dietCategory);
@@ -224,47 +225,19 @@ export async function createNewHousehold(email: string, category?: string, displ
                     }
                 }
 
-                if (plan && plan.length > 0) {
+                const isVegetarian = dietCategory.toLowerCase() === 'vegan' || dietCategory.toLowerCase() === 'vegetarian';
+                const days = householdDaysFromPlan(plan, isVegetarian);
+                if (days.length > 0) {
                     const batch = writeBatch(db);
                     const mealsCollectionName = `households/${householdId}/meals`;
 
-                    for (const day of plan) {
-                        const dayDocId = day.day.toString().padStart(2, '0');
-                        const mealRef = doc(db, mealsCollectionName, dayDocId);
-
-                        const isVegetarian = dietCategory.toLowerCase() === 'vegan' || dietCategory.toLowerCase() === 'vegetarian';
-
-                        batch.set(mealRef, {
-                            id: dayDocId,
+                    for (const day of days) {
+                        batch.set(doc(db, mealsCollectionName, day.id), {
+                            ...day,
                             date: "unknown", // It's a template generic day
                             day_of_week: "Unknown",
                             created_at: serverTimestamp(),
                             updated_at: serverTimestamp(),
-                            total_calories: (day.breakfast_cal || 0) + (day.lunch_cal || 0) + (day.dinner_cal || 0),
-                            breakfast: {
-                                item_name: day.breakfast_name || 'Not Set',
-                                calories: day.breakfast_cal || 0,
-                                image_url: '',
-                                is_vegetarian: isVegetarian,
-                                ingredients: [],
-                                cooking_instructions: []
-                            },
-                            lunch: {
-                                item_name: day.lunch_name || 'Not Set',
-                                calories: day.lunch_cal || 0,
-                                image_url: '',
-                                is_vegetarian: isVegetarian,
-                                ingredients: [],
-                                cooking_instructions: []
-                            },
-                            dinner: {
-                                item_name: day.dinner_name || 'Not Set',
-                                calories: day.dinner_cal || 0,
-                                image_url: '',
-                                is_vegetarian: isVegetarian,
-                                ingredients: [],
-                                cooking_instructions: []
-                            }
                         });
                     }
                     await batch.commit();
@@ -851,13 +824,13 @@ export async function changeDietCategory(householdId: string | undefined, newCat
         householdId = access.householdId;
         newCategory = category;
 
-        let plan: MonthlyPlanDay[] = [];
+        let plan: PlanDay[] = [];
         const categoryDocId = newCategory.toLowerCase().trim();
         const categoryTemplateRef = doc(db, 'category_templates', categoryDocId);
         const categoryTemplateSnap = await getDoc(categoryTemplateRef);
 
         if (categoryTemplateSnap.exists()) {
-            plan = categoryTemplateSnap.data().plan as MonthlyPlanDay[];
+            plan = categoryTemplateSnap.data().plan as PlanDay[];
         } else {
             plan = await generate30DayPlan(newCategory);
             if (plan && plan.length > 0) {
@@ -869,46 +842,19 @@ export async function changeDietCategory(householdId: string | undefined, newCat
             }
         }
 
-        if (plan && plan.length > 0) {
+        const isVegetarian = newCategory.toLowerCase() === 'vegan' || newCategory.toLowerCase() === 'vegetarian';
+        const days = householdDaysFromPlan(plan, isVegetarian);
+        if (days.length > 0) {
             const batch = writeBatch(db);
             const mealsCollectionName = `households/${householdId}/meals`;
 
-            for (const day of plan) {
-                const dayDocId = day.day.toString().padStart(2, '0');
-                const mealRef = doc(db, mealsCollectionName, dayDocId);
-                const isVegetarian = newCategory.toLowerCase() === 'vegan' || newCategory.toLowerCase() === 'vegetarian';
-
-                batch.set(mealRef, {
-                    id: dayDocId,
+            for (const day of days) {
+                batch.set(doc(db, mealsCollectionName, day.id), {
+                    ...day,
                     date: "unknown",
                     day_of_week: "Unknown",
                     created_at: serverTimestamp(),
                     updated_at: serverTimestamp(),
-                    total_calories: (day.breakfast_cal || 0) + (day.lunch_cal || 0) + (day.dinner_cal || 0),
-                    breakfast: {
-                        item_name: day.breakfast_name || 'Not Set',
-                        calories: day.breakfast_cal || 0,
-                        image_url: '',
-                        is_vegetarian: isVegetarian,
-                        ingredients: [],
-                        cooking_instructions: []
-                    },
-                    lunch: {
-                        item_name: day.lunch_name || 'Not Set',
-                        calories: day.lunch_cal || 0,
-                        image_url: '',
-                        is_vegetarian: isVegetarian,
-                        ingredients: [],
-                        cooking_instructions: []
-                    },
-                    dinner: {
-                        item_name: day.dinner_name || 'Not Set',
-                        calories: day.dinner_cal || 0,
-                        image_url: '',
-                        is_vegetarian: isVegetarian,
-                        ingredients: [],
-                        cooking_instructions: []
-                    }
                 });
             }
 
