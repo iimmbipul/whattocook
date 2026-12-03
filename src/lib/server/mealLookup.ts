@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { MealDocument } from '@/types/meal';
+import { asMonthlyDay, isMonthlyDayId } from '../mealDays';
 import { adminFirestore } from './firebaseAdmin';
 
 const TEMPLATES_COLLECTION = 'menu_templates';
@@ -32,7 +33,9 @@ export async function findMeals(fs: Fs, hid: string, dates: string[]): Promise<M
     return new Map(
         plans.map(p => {
             const hit = p.paths.map(path => byPath.get(path)).find(s => s?.exists);
-            return [p.date, hit ? (hit.data() as MealDocument) : null];
+            if (!hit) return [p.date, null];
+            const meal = hit.data() as MealDocument;
+            return [p.date, isMonthlyDayId(hit.id) ? asMonthlyDay(meal) : meal];
         }),
     );
 }

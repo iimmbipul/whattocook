@@ -2,6 +2,7 @@ import 'server-only';
 
 import { db, collection, doc, getDoc, getDocs, query, serverTimestamp, where, writeBatch } from './db';
 import { MealDocument } from '@/types/meal';
+import { asMonthlyDay } from '../mealDays';
 import { syncMealCalendarAsync } from '../calendarSync';
 import { MEMBERS_COLLECTION, USERS_COLLECTION } from './currentUser';
 
@@ -60,7 +61,7 @@ export async function redistributeResponsibilitiesEqually(
             if (!templateSnap.empty) {
                 const seedBatch = writeBatch(db);
                 templateSnap.forEach((tDoc) => {
-                    const rest: Record<string, unknown> = { ...tDoc.data() };
+                    const rest: Record<string, unknown> = asMonthlyDay(tDoc.data());
                     delete rest.id;
                     delete rest.created_at;
                     delete rest.updated_at;

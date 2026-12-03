@@ -6,6 +6,7 @@ import {
 import { User, UserRole } from '@/types/meal';
 import { generate30DayPlan } from './ai';
 import { householdDaysFromPlan, type PlanDay } from './planDays';
+import { chefsOf, mergeDays } from './mealDays';
 import { resetHouseholdResponsibilities, clearMemberAssignments } from './server/household';
 import { verifyGoogleIdentityToken } from './server/idToken';
 import { dummyVerify, hashSecret, verifySecret } from './server/password';
@@ -848,9 +849,15 @@ export async function changeDietCategory(householdId: string | undefined, newCat
             const batch = writeBatch(db);
             const mealsCollectionName = `households/${householdId}/meals`;
 
+            // The plan replaces the dishes; who cooks each day stays.
+            const currentSnap = await getDocs(collection(db, mealsCollectionName));
+            const currentDays = mergeDays(currentSnap.docs.map(d => ({ id: d.id, chefs: chefsOf(d.data()) })));
+
             for (const day of days) {
+                const chefs = currentDays.get(day.id)?.chefs;
                 batch.set(doc(db, mealsCollectionName, day.id), {
                     ...day,
+                    ...(chefs ? { responsibility: chefs } : {}),
                     date: "unknown",
                     day_of_week: "Unknown",
                     created_at: serverTimestamp(),

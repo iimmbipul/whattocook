@@ -15,10 +15,8 @@ import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Alert, Field, TextArea, TextInput } from './ui/Field';
 import { Spinner } from './ui/Spinner';
+import MealScopeField from './MealScopeField';
 import { isPlannedMeal } from '@/lib/mealSlots';
-
-/** "17" from "2026-03-17" (or a template ID like "07"). */
-const dayOfMonth = (mealId: string) => String(parseInt(mealId.split('-').pop() ?? mealId, 10) || mealId);
 
 interface EditMealModalProps {
     /**
@@ -380,35 +378,7 @@ export default function EditMealModal({ meal, mealId, mealType, isOpen, onClose,
                         </span>
                     </label>
 
-                    <fieldset>
-                        <legend className="mb-2 text-sm font-semibold text-ink">{t(isAdd ? 'editMeal.scopeTitleAdd' : 'editMeal.scopeTitle')}</legend>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                            {([
-                                { all: false, title: t('editMeal.scopeThisDay'), hint: t(isAdd ? 'editMeal.scopeThisDayAddHint' : 'editMeal.scopeThisDayHint', { date: mealId }) },
-                                { all: true, title: t('editMeal.scopeEveryMonth'), hint: t(isAdd ? 'editMeal.scopeEveryMonthAddHint' : 'editMeal.scopeEveryMonthHint', { day: dayOfMonth(mealId) }) },
-                            ]).map(opt => (
-                                <label
-                                    key={String(opt.all)}
-                                    className={cn(
-                                        'flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors',
-                                        applyToAllMonths === opt.all ? 'border-accent bg-accent-soft/50' : 'border-line hover:bg-surface-muted',
-                                    )}
-                                >
-                                    <input
-                                        type="radio"
-                                        name={`${formId}-scope`}
-                                        checked={applyToAllMonths === opt.all}
-                                        onChange={() => setApplyToAllMonths(opt.all)}
-                                        className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
-                                    />
-                                    <span>
-                                        <span className="block text-sm font-semibold text-ink">{opt.title}</span>
-                                        <span className="text-xs text-ink-muted">{opt.hint}</span>
-                                    </span>
-                                </label>
-                            ))}
-                        </div>
-                    </fieldset>
+                    <MealScopeField mealId={mealId} everyMonth={applyToAllMonths} onChange={setApplyToAllMonths} isAdd={isAdd} />
                 </div>
             </form>
         </Dialog>
