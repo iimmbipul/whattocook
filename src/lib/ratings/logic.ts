@@ -121,6 +121,17 @@ export function isSessionOpen(date: string, session: RatingSession, now: Date, t
     return openSessions(now, timeZone).some(s => s.date === date && s.session === session);
 }
 
+/**
+ * Whether a session opened for rating after this person joined. Nobody rates,
+ * or is rated for, meals from before they signed up. An account without a join
+ * date is an old one.
+ */
+export function openedAfterJoining(date: string, session: RatingSession, joinedAt: Date | null, timeZone: string = DEFAULT_TIME_ZONE): boolean {
+    if (!joinedAt || Number.isNaN(joinedAt.getTime())) return true;
+    const joined = localTime(joinedAt, timeZone);
+    return joined.date < date || (joined.date === date && joined.minutes < SESSION_OPENS_AT[session]);
+}
+
 export const sessionKey = (date: string, session: RatingSession) => `${date}_${session}`;
 /** One document per member per session: the ID itself prevents duplicate ratings. */
 export const ratingDocId = (date: string, session: RatingSession, uid: string) => `${date}_${session}_${uid}`;
