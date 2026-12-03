@@ -13,6 +13,7 @@ import {
 } from './currentUser';
 import { isAdminEmail, isSafeDocId } from './guards';
 import { milkbasketHouseholds, runAfterResponse } from './milkbasketTrigger';
+import { REVOKED_SESSIONS } from './revokedSessions';
 import { ACTIVITY, AUTH_STATS, EVENTS, PLATFORM, VISITS, recordHouseEvent } from './tracking';
 import { AUDIT, recordAdminAction } from './audit';
 import { getPlatformSettings, writeAnnouncement, writeThresholds } from './platformSettings';
@@ -1012,6 +1013,7 @@ async function maybeCleanup(): Promise<void> {
         [VISITS, 'lastSeenAt', cutoff],
         [EVENTS, 'at', cutoff],
         [AUTH_STATS, 'day', utcDay(cutoff)],
+        [REVOKED_SESSIONS, 'at', cutoff], // their tokens have expired by then
         [AUDIT, 'at', now - AUDIT_RETENTION_DAYS * L.DAY_MS],
     ];
     for (const [collection, field, before] of jobs) {

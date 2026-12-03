@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto';
 import { db, doc, getDoc, setDoc, type DocumentData } from './db';
 import type { User, UserRole } from '@/types/meal';
 import { accessBlock } from '../platform/logic';
+import { isRevoked } from './revokedSessions';
 import {
     clearSessionCookies,
     readSessionCookie,
@@ -111,15 +112,25 @@ export interface CurrentSession {
  *
  * Recently issued tokens are trusted as-is. Older ones are re-checked against
  * Firestore (so a removed member loses access within
- * SESSION_REVALIDATE_AFTER_SECONDS) and the cookie is rolled forward.
+ * SESSION_REVALIDATE_AFTER_SECONDS) and the cookie is rolled forward. A
+ * session that was signed out is refused either way.
  */
 export async function getSession(): Promise<CurrentSession | null> {
     const session = await readSessionCookie();
     if (!session) return null;
-    if (session.fresh) return { user: { ...session.user }, amr: session.amr, authAt: session.authAt };
+    if (session.fresh) {
+        if (!(await isRevoked(session, { recent: true }))) {
+            return { user: { ...session.user }, amr: session.amr, authAt: session.authAt };
+        }
+        try { await clearSessionCookies(); } catch { /* read-only context */ }
+        return null;
+    }
 
-    const account = await loadAccount(session.user.role, session.user.uid);
-    if (!account) {
+    const [account, revoked] = await Promise.all([
+        loadAccount(session.user.role, session.user.uid),
+        isRevoked(session),
+    ]);
+    if (!account || revoked) {
         try { await clearSessionCookies(); } catch { /* read-only context */ }
         return null;
     }

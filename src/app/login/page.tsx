@@ -5,6 +5,7 @@ import { getRedirectResult, signInWithPopup, signInWithRedirect, type User as Fi
 import { auth, googleProvider } from '@/lib/firebaseAuth';
 import { loginWithGoogle, loginWithPhoneAndPin } from '@/lib/auth';
 import { reportSignInProblem } from '@/lib/activityClient';
+import { settleSignOut } from '@/lib/signOut';
 import {
     afterPopupFailure,
     chromeIntentUrl,
@@ -116,6 +117,7 @@ export default function LoginPage() {
     // The server verifies the Google ID token and only trusts the identity in
     // it — the client never tells the server who it is.
     const finishGoogleLogin = async (idToken: string) => {
+        await settleSignOut();
         const result = await loginWithGoogle(idToken);
 
         if (result.status === 'ok') {
@@ -310,6 +312,7 @@ export default function LoginPage() {
         setMessage(null);
 
         try {
+            await settleSignOut();
             const user = await loginWithPhoneAndPin(phoneNumber, pin);
             if (user) {
                 setUser(user);
