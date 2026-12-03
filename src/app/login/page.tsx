@@ -22,8 +22,8 @@ import {
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider';
 import { useLocale } from '@/context/LocaleContext';
-import { ArrowLeft, ChefHat, Copy, ExternalLink } from 'lucide-react';
-import AuthLayout from '@/components/AuthLayout';
+import { ArrowLeft, ArrowRight, CalendarDays, ChefHat, Copy, ExternalLink, Users } from 'lucide-react';
+import WelcomeLayout from '@/components/onboarding/WelcomeLayout';
 import { Button } from '@/components/ui/Button';
 import { Alert, Field, TextInput } from '@/components/ui/Field';
 
@@ -96,6 +96,20 @@ export default function LoginPage() {
     const { setUser } = useAuth();
     const { t } = useLocale();
     const inApp = useSyncExternalStore(noSubscribe, readInApp, () => null);
+
+    // A sign-up started in the last half hour on this device can simply go on.
+    const [unfinished, setUnfinished] = useState<string | null>(null);
+    useEffect(() => {
+        let email: string | null = null;
+        try { email = localStorage.getItem('pendingRegistrationEmail'); } catch { /* storage unavailable */ }
+        if (!email) return;
+        let active = true;
+        fetch('/api/onboarding', { cache: 'no-store' })
+            .then(r => (r.ok ? (r.json() as Promise<{ pending: { email: string } | null }>) : null))
+            .then(data => { if (active && data?.pending?.email === email) setUnfinished(email); })
+            .catch(() => { });
+        return () => { active = false; };
+    }, []);
 
     const setError = (text: string) => setMessage(text ? { tone: 'error', text } : null);
 
@@ -315,11 +329,20 @@ export default function LoginPage() {
         : null;
 
     return (
-        <AuthLayout
-            title={t('login.welcome')}
-            subtitle={t('login.tagline')}
+        <WelcomeLayout
+            title={view === 'google' ? t('login.headline') : t('login.cookTitle')}
             footer={view === 'google' ? t('login.newHere') : undefined}
         >
+            {view === 'google' && (
+                <ul className="mb-6 space-y-2.5">
+                    {([[CalendarDays, 'value1'], [Users, 'value2'], [ChefHat, 'value3']] as const).map(([Icon, key]) => (
+                        <li key={key} className="flex items-center gap-3 text-[15px] leading-snug text-ink">
+                            <Icon size={19} className="shrink-0 text-accent-strong" aria-hidden="true" /> {t(`login.${key}`)}
+                        </li>
+                    ))}
+                </ul>
+            )}
+
             {message && (
                 <Alert tone={message.tone} className="mb-4">
                     <p>{message.text}</p>
@@ -354,7 +377,21 @@ export default function LoginPage() {
             )}
 
             {view === 'google' ? (
-                <div className="space-y-4">
+                <div className="space-y-3">
+                    {unfinished && (
+                        <button
+                            type="button"
+                            onClick={() => router.push('/onboarding')}
+                            disabled={loading}
+                            className="flex w-full items-center gap-3 rounded-2xl border border-accent/40 bg-accent-soft/60 px-4 py-3 text-left transition-colors hover:bg-accent-soft disabled:opacity-50"
+                        >
+                            <span className="min-w-0 flex-1">
+                                <span className="block text-[15px] font-semibold text-ink">{t('login.resume')}</span>
+                                <span className="block truncate text-sm text-ink-muted">{unfinished}</span>
+                            </span>
+                            <ArrowRight size={18} className="shrink-0 text-accent-strong" aria-hidden="true" />
+                        </button>
+                    )}
                     <Button
                         id="google-signin-button"
                         variant="secondary"
@@ -385,7 +422,6 @@ export default function LoginPage() {
                 </div>
             ) : (
                 <form onSubmit={handleCookSignIn} className="space-y-4">
-                    <h2 className="text-base font-semibold text-ink">{t('login.cookTitle')}</h2>
                     <Field label={t('login.phoneLabel')} required>
                         <TextInput
                             type="tel"
@@ -414,6 +450,6 @@ export default function LoginPage() {
                     </Button>
                 </form>
             )}
-        </AuthLayout>
+        </WelcomeLayout>
     );
 }
