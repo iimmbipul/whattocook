@@ -2,6 +2,7 @@ import 'server-only';
 
 import { db, doc, getDoc, updateDoc, deleteField, setDoc, serverTimestamp, collection, getDocs } from './server/db';
 import { MealDocument, MealItem } from '@/types/meal';
+import { asMonthlyDay } from './mealDays';
 import { getCalendarConnection } from './server/calendarTokens';
 import {
     refreshAccessToken,
@@ -329,7 +330,7 @@ async function materializeDate(householdId: string, dateStr: string): Promise<bo
         const templateRef = doc(db, hhCollection, cand);
         const templateSnap = await getDoc(templateRef);
         if (templateSnap.exists()) {
-            const { id: _id, created_at: _c, updated_at: _u, ...rest } = templateSnap.data() as any;
+            const { id: _id, created_at: _c, updated_at: _u, ...rest } = asMonthlyDay(templateSnap.data() as any);
             await setDoc(dateRef, {
                 ...rest,
                 date: dateStr,
@@ -345,7 +346,7 @@ async function materializeDate(householdId: string, dateStr: string): Promise<bo
         const masterRef = doc(db, 'menu_templates', cand);
         const masterSnap = await getDoc(masterRef);
         if (masterSnap.exists()) {
-            const { id: _id, created_at: _c, updated_at: _u, ...rest } = masterSnap.data() as any;
+            const { id: _id, created_at: _c, updated_at: _u, ...rest } = asMonthlyDay(masterSnap.data() as any);
             await setDoc(dateRef, {
                 ...rest,
                 date: dateStr,

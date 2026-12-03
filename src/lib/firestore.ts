@@ -4,11 +4,12 @@ import { db, collection, doc, getDoc, setDoc, updateDoc, deleteField, serverTime
 import { MealDocument, MealItem } from '@/types/meal';
 import { createNotification } from './notifications';
 import { syncMealCalendarAsync } from './calendarSync';
-import { canEditMeal } from './permissions';
+import { canEditMeal, getTodayDate } from './permissions';
 import { getHouseholdMemberIds, resetHouseholdResponsibilities as resetResponsibilitiesFor } from './server/household';
 import { getSessionUser } from './server/currentUser';
 import { recordAdminAction } from './server/audit';
 import { dayTotalCalories, emptyMeal, isPlannedMeal, weekdayOf } from './mealSlots';
+import { asMonthlyDay, changesForDate, isMonthlyDayId, mergeDays, upcomingDates } from './mealDays';
 import {
     authorizeAppAdmin,
     authorizeHousehold,
@@ -102,13 +103,15 @@ function getDayId(dateString: string): string {
 }
 
 /**
- * Parse a raw Firestore document snapshot into a MealDocument.
+ * Parse a raw Firestore document snapshot into a MealDocument. Monthly days
+ * come without what belongs to a single date (see asMonthlyDay).
  */
 function parseMealDoc(docSnap: any): MealDocument {
-    const data = docSnap.data();
+    const raw = docSnap.data();
+    const data = isMonthlyDayId(docSnap.id) ? asMonthlyDay(raw) : raw;
     return {
-        id: docSnap.id,
         ...data,
+        id: docSnap.id, // not a stored "id", which a copied day can get wrong
         created_at: resolveTimestamp(data.created_at),
         updated_at: resolveTimestamp(data.updated_at),
     } as MealDocument;
@@ -296,6 +299,21 @@ async function ensureHouseholdDoc(docId: string, householdId: string): Promise<b
 // ─────────────────────────────────────────────────────────────
 
 /**
+ * The household's document for a day of the month: "09", or "9" when that is
+ * the one an older household has.
+ */
+async function monthlyDocId(dayId: string, householdId: string): Promise<string> {
+    const unpadded = parseInt(dayId, 10).toString();
+    if (unpadded === dayId) return dayId;
+    const hhCollection = getHouseholdCollection(householdId);
+    const [paddedSnap, unpaddedSnap] = await Promise.all([
+        getDoc(doc(db, hhCollection, dayId)),
+        getDoc(doc(db, hhCollection, unpadded)),
+    ]);
+    return !paddedSnap.exists() && unpaddedSnap.exists() ? unpadded : dayId;
+}
+
+/**
  * Update a meal document in the household collection.
  */
 export async function updateMeal(
@@ -321,7 +339,8 @@ export async function updateMeal(
         applyToAllMonths = applyToAllMonths === true;
 
         const isFullDate = /^\d{4}-\d{2}-\d{2}$/.test(mealId);
-        const docId = (applyToAllMonths && isFullDate) ? getDayId(mealId) : mealId;
+        const everyMonth = applyToAllMonths && isFullDate;
+        const docId = isFullDate && !everyMonth ? mealId : await monthlyDocId(getDayId(mealId), householdId);
 
         await ensureHouseholdDoc(docId, householdId);
 
@@ -333,24 +352,34 @@ export async function updateMeal(
         const prevData = prevSnap.exists() ? (prevSnap.data() as MealDocument) : null;
 
         // The day's total follows its meals (it used to keep the old value after an edit).
-        await updateDoc(mealRef, {
+        const batch = writeBatch(db);
+        batch.update(mealRef, {
             ...updates,
             total_calories: dayTotalCalories({ ...(prevData ?? {}), ...updates }),
             updated_at: serverTimestamp(),
         });
 
-        // If applying to all months, also update the specific date doc if it exists so UI updates instantly
-        if (applyToAllMonths && isFullDate) {
-            const specificRef = doc(db, hhCollection, mealId);
-            const snap = await getDoc(specificRef);
-            if (snap.exists()) {
-                await updateDoc(specificRef, {
-                    ...updates,
-                    total_calories: dayTotalCalories({ ...(snap.data() as MealDocument), ...updates }),
+        // A date with its own document hides the monthly day, so an every-month
+        // change goes there too: always on the edited date, and on upcoming
+        // dates that don't have a dish of their own.
+        const changedDates = isFullDate ? [mealId] : [];
+        if (everyMonth) {
+            const dates = [...new Set([mealId, ...upcomingDates(getDayId(mealId), getTodayDate())])];
+            const snaps = await Promise.all(dates.map(d => getDoc(doc(db, hhCollection, d))));
+            for (const snap of snaps) {
+                if (!snap.exists()) continue;
+                const data = snap.data() as MealDocument;
+                const changes = snap.id === mealId ? updates : changesForDate(updates, prevData, data);
+                if (Object.keys(changes).length === 0) continue;
+                batch.update(snap.ref, {
+                    ...changes,
+                    total_calories: dayTotalCalories({ ...data, ...changes }),
                     updated_at: serverTimestamp(),
                 });
+                if (snap.id !== mealId) changedDates.push(snap.id);
             }
         }
+        await batch.commit();
 
         const notify = async () => {
             if (!actor) return;
@@ -379,10 +408,11 @@ export async function updateMeal(
         // side by side instead of one after the other. Push updated meal
         // details to the chef's Google Calendar (only meaningful for
         // specific-date docs; template days are skipped).
-        await Promise.all([
-            notify(),
-            isFullDate ? syncMealCalendarAsync(householdId, mealId) : undefined,
-        ]);
+        const syncCalendars = async () => {
+            // One at a time, to go easy on Google's API.
+            for (const date of changedDates) await syncMealCalendarAsync(access.householdId, date);
+        };
+        await Promise.all([notify(), syncCalendars()]);
 
         return true;
     } catch (error) {
@@ -430,13 +460,8 @@ export async function toggleMealAttendance(
 
         userAttendance[mealType] = !isSkipping;
 
-        await updateDoc(mealRef, {
-            ...data,
-            attendance: {
-                ...currentAttendance,
-                [userId]: userAttendance
-            }
-        });
+        // Only this person's attendance, so a change made to the day meanwhile isn't undone.
+        await updateDoc(mealRef, { [`attendance.${userId}`]: userAttendance });
 
         const resp = data.responsibility || {};
         const isBLSlot = mealType === 'breakfast' || mealType === 'lunch';
@@ -969,19 +994,11 @@ export async function getAllMeals(householdId?: string): Promise<MealDocument[]>
             getDocs(collection(db, hhCollection)),
         ]);
 
-        // 1. Templates
-        const templateMap = new Map<string, MealDocument>();
-        templateSnapshot.forEach((docSnap) => {
-            templateMap.set(docSnap.id, parseMealDoc(docSnap));
-        });
-
-        // 2. Household overrides
-        hhSnapshot.forEach((docSnap) => {
-            // Override template entry with household data
-            templateMap.set(docSnap.id, parseMealDoc(docSnap));
-        });
-
-        return Array.from(templateMap.values());
+        // Household days replace template days, as in lookupMealByDate.
+        return Array.from(mergeDays(
+            templateSnapshot.docs.map(parseMealDoc),
+            hhSnapshot.docs.map(parseMealDoc),
+        ).values());
     } catch (error) {
         console.error('Error fetching all meals:', error);
         return [];
@@ -1126,9 +1143,8 @@ export async function copyDailyMenuToTemplates(): Promise<{ success: boolean; co
         let count = 0;
 
         sourceSnapshot.forEach((docSnap) => {
-            const data = docSnap.data();
             const targetRef = doc(db, TEMPLATES_COLLECTION, docSnap.id);
-            batch.set(targetRef, data);
+            batch.set(targetRef, asMonthlyDay(docSnap.data()));
             count++;
         });
 

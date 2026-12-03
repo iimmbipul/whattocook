@@ -22,6 +22,7 @@ import { Button } from './ui/Button';
 import { Alert } from './ui/Field';
 import { Skeleton, Spinner } from './ui/Spinner';
 import { EmptyState } from './ui/Card';
+import MealScopeField from './MealScopeField';
 
 interface AlternativeMealsModalProps {
     isOpen: boolean;
@@ -106,6 +107,7 @@ export default function AlternativeMealsModal({
     const [reloadToken, setReloadToken] = useState(0);
     // A suggestion the user picked but hasn't confirmed yet.
     const [pending, setPending] = useState<AlternativeMeal | null>(null);
+    const [everyMonth, setEveryMonth] = useState(false);
     const [updatingMealName, setUpdatingMealName] = useState<string | null>(null);
     const [swapError, setSwapError] = useState(false);
 
@@ -117,6 +119,7 @@ export default function AlternativeMealsModal({
             setMealsMap(EMPTY_MEALS);
             setActiveTab('fancy');
             setPending(null);
+            setEveryMonth(false);
             setSwapError(false);
             setLoadError(false);
         }
@@ -205,9 +208,10 @@ export default function AlternativeMealsModal({
             };
 
             // 4. Update in Firestore
-            await updateMeal(mealId, {
+            const saved = await updateMeal(mealId, {
                 [mealType]: updatedMeal,
-            } as any, householdId, false, actorFromUser(authUser));
+            } as any, householdId, everyMonth, actorFromUser(authUser));
+            if (!saved) throw new Error('The swap was not saved');
 
             if (onRefresh) onRefresh();
             onClose();
@@ -250,6 +254,7 @@ export default function AlternativeMealsModal({
                     <p className="text-sm text-ink-muted">
                         {t('swap.confirmBody', { name: pending.item_name, meal: mealLabel.toLowerCase() })}
                     </p>
+                    <MealScopeField mealId={mealId} everyMonth={everyMonth} onChange={setEveryMonth} disabled={busy} />
                     {swapError && <Alert tone="error">{t('swap.failed')}</Alert>}
                     {busy && (
                         <div className="flex items-center gap-2 text-sm text-ink-muted" role="status">

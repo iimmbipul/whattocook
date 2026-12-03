@@ -150,7 +150,6 @@
         "scopeThisDay": "This day only",
         "scopeThisDayHint": "Only {{date}} changes.",
         "scopeEveryMonth": "This day every month",
-        "scopeEveryMonthHint": "Updates the monthly template for this day.",
         "imageAutoHint": "Leave empty to use a matching food photo automatically.",
         "addSubtitle": "Type the dish name and we'll fill in the recipe and nutrition.",
         "addButton": "Add dish",
@@ -283,7 +282,7 @@
         "empty": "No suggestions right now.",
         "error": "Couldn’t load suggestions.",
         "confirmTitle": "Swap to {{name}}?",
-        "confirmBody": "We’ll write the recipe and nutrition for {{name}} and use it for this day’s {{meal}}.",
+        "confirmBody": "We’ll write the recipe and nutrition for {{name}} and use it for {{meal}}.",
         "confirmButton": "Swap dish",
         "updating": "Updating to {{name}}…",
         "failed": "Couldn’t swap the dish. Please try again."
