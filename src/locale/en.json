@@ -43,7 +43,12 @@
         "inAppBody": "Google doesn't allow signing in inside {{app}}. Open this page in Chrome or Safari.",
         "inAppBodyGeneric": "Google doesn't allow signing in inside this app. Open this page in Chrome or Safari.",
         "openInChrome": "Open in Chrome",
-        "copyLink": "Copy link"
+        "copyLink": "Copy link",
+        "headline": "A month of home meals, already planned",
+        "value1": "Breakfast, lunch and dinner for 30 days",
+        "value2": "One plan the whole family can see",
+        "value3": "Share cooking with family or your cook",
+        "resume": "Continue setting up"
     },
     "dashboard": {
         "loading": "Loading...",
@@ -798,5 +803,116 @@
             "failed": "Couldn’t search Milkbasket: {{message}}",
             "oos": "Out of stock"
         }
+    },
+    "onboarding": {
+        "progress": "Step {{n}} of {{total}}",
+        "greeting": "Welcome, {{name}}",
+        "greetingNoName": "Welcome",
+        "startSubtitle": "Is this a new home on WhatToCook, or is your family already here?",
+        "createTitle": "Start a new household",
+        "createBody": "Choose a 30-day plan and invite your family.",
+        "joinTitle": "Join your family",
+        "joinBody": "Use the House code and PIN they shared with you.",
+        "signedInAs": "Signed in as",
+        "signInAgain": "Sign in again",
+        "useAnother": "Use a different account",
+        "resumed": "Welcome back. Your answers are still here.",
+        "planTitle": "Choose your 30-day plan",
+        "planSubtitle": "You can change any dish, or the whole plan, later.",
+        "planSample": "A day on this plan",
+        "planSampleNone": "You’ll see your dishes on the next screen.",
+        "planContinue": "Start with {{plan}}",
+        "joinSubtitle": "Ask the person who set up your home. They’ll find both in their Profile.",
+        "codeHint": "Six letters. You can paste the whole invite message here.",
+        "codeMissing": "Enter the House code.",
+        "pinHint": "Six digits.",
+        "pinMissing": "Enter the House PIN.",
+        "joinSubmit": "Join household",
+        "joinInvalid": "That House code and PIN don’t match. Check both with your family and try again.",
+        "pasted": "Code and PIN filled in from the invite.",
+        "preparing": {
+            "createTitle": "Setting up your kitchen",
+            "create1": "Creating your household…",
+            "create2": "Adding 30 days of meals…",
+            "create3": "Setting the table…",
+            "joinTitle": "Joining your family",
+            "join1": "Checking the code…",
+            "join2": "Opening the household…",
+            "join3": "Getting this week’s meals…",
+            "slow": "This is taking longer than usual. Please keep this screen open."
+        },
+        "problem": {
+            "offline": {
+                "title": "You’re offline",
+                "body": "Your answers are kept on this device. Connect to the internet and carry on."
+            },
+            "network": {
+                "title": "The connection dropped",
+                "body": "We couldn’t reach WhatToCook. Your answers are still here, so just try again."
+            },
+            "slow": {
+                "title": "This is taking too long",
+                "body": "Try again. You won’t end up with two households."
+            },
+            "expired": {
+                "title": "Your sign-in has timed out",
+                "body": "Sign in with Google again and you’ll come back here with your answers."
+            },
+            "failed": {
+                "title": "That didn’t work",
+                "body": "Something went wrong on our side. Please try again in a moment."
+            }
+        },
+        "plans": {
+            "indian": {
+                "name": "Indian",
+                "desc": "Rich and traditional"
+            },
+            "balanced": {
+                "name": "Balanced",
+                "desc": "Carbs, fats and proteins"
+            },
+            "healthy": {
+                "name": "Healthy",
+                "desc": "Nutritious and light"
+            },
+            "protein": {
+                "name": "Protein-Heavy",
+                "desc": "For strength and recovery"
+            },
+            "vegan": {
+                "name": "Vegan",
+                "desc": "No animal products"
+            },
+            "flexible": {
+                "name": "Flexible",
+                "desc": "A bit of everything"
+            }
+        }
+    },
+    "welcome": {
+        "title": "Your first week is ready, {{name}}",
+        "titleNoName": "Your first week is ready",
+        "titleJoined": "You’re in",
+        "subtitle": "Here is what’s cooking over the next seven days.",
+        "subtitlePlan": "From your 30-day {{plan}} plan. Here are the next seven days.",
+        "subtitleJoined": "You’ve joined {{owner}}’s household. Here are the next seven days.",
+        "subtitleJoinedNoName": "You’ve joined the household. Here are the next seven days.",
+        "loadError": "We couldn’t load the meals. Your household is safe.",
+        "changeHint": "Don’t like a dish? You can change any of them from Today.",
+        "notReadyTitle": "Your {{plan}} plan isn’t in yet",
+        "notReadyBody": "Your household is ready, but its dishes weren’t added. You’re seeing the standard menu for now.",
+        "addPlan": "Add my plan",
+        "addingPlan": "Adding 30 days…",
+        "addPlanFailed": "We still couldn’t add it. Try again, or do it later in Profile.",
+        "inviteTitle": "Bring your family in",
+        "inviteBody": "They sign in with Google and use this code and PIN to see the same plan.",
+        "inviteIntro": "Join our home on WhatToCook to see what’s cooking. Sign in with Google, choose “Join your family” and use these:",
+        "inviteShare": "Share the invite",
+        "inviteCopied": "Invite copied",
+        "inviteLater": "You’ll always find these in your Profile.",
+        "cookTitle": "Have a cook at home?",
+        "cookBody": "Add them in Profile so they can see the plan on their phone.",
+        "open": "See today’s menu"
     }
 }
