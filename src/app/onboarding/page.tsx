@@ -3,7 +3,8 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Users } from 'lucide-react';
-import { createNewHousehold, joinHousehold, logout } from '@/lib/auth';
+import { createNewHousehold, joinHousehold } from '@/lib/auth';
+import { endServerSession } from '@/lib/signOut';
 import { useAuth } from '@/components/AuthProvider';
 import { useLocale } from '@/context/LocaleContext';
 import { DEFAULT_DIET_PLAN, DIET_PLANS, isDietPlanId, type DietPlanId } from '@/lib/dietPlans';
@@ -239,7 +240,7 @@ function Onboarding() {
         forget([...PENDING_KEYS, DRAFT_KEY]);
         done.current = true;
         await Promise.all([
-            logout().catch(() => { }),
+            endServerSession(),
             Promise.all([import('firebase/auth'), import('@/lib/firebaseAuth')])
                 .then(([{ signOut }, { auth }]) => signOut(auth))
                 .catch(() => { }),

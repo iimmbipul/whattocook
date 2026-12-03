@@ -26,6 +26,13 @@ database itself is still readable and writable by anyone (see
   are re-checked against Firestore every 15 minutes (a removed member loses
   access), renew for 30 days of inactivity, and expire 180 days after sign-in.
   The old `session_user` cookie is ignored and deleted.
+- **Signing out ends the session on the server.** `POST /api/logout` stores the
+  session in `revoked_sessions` (a hash, no token), and `getSession`,
+  `refreshSession`, `restoreSession` and the heartbeat refuse it from then on:
+  a saved copy of the cookie or token can't bring it back. Other devices stay
+  signed in. The browser marks itself signed out before asking the server, so
+  it also counts with no internet or when the app is closed straight away; it
+  keeps asking until the server confirms (`src/lib/signOut.ts`).
 - **iOS PWA fallback.** Login/refresh return the signed token as
   `user.sessionToken`; the app keeps it in localStorage and calls
   `restoreSession(token)` when cookies are gone. Only tokens the server signed

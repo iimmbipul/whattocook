@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { loadAccount } from '@/lib/server/currentUser';
+import { isRevoked } from '@/lib/server/revokedSessions';
+import { sameOrigin } from '@/lib/server/sameOrigin';
 import { clearSessionCookies, readSessionCookie } from '@/lib/server/session';
 import { liveAnnouncement } from '@/lib/server/platformSettings';
 import { recordLoginFailure, touchVisit } from '@/lib/server/tracking';
@@ -12,8 +14,8 @@ import { recordLoginFailure, touchVisit } from '@/lib/server/tracking';
  * would cancel the navigation to the home page.
  *
  *   { kind: 'heartbeat' } — from an open, visible app every few minutes:
- *     extends or starts the current visit, signs out someone who was removed
- *     or suspended, and returns the platform announcement.
+ *     extends or starts the current visit, signs out someone who was removed,
+ *     suspended or signed out, and returns the platform announcement.
  *   { kind: 'sign_in_problem', problem } — the login page reporting a Google
  *     sign-in that failed in the browser; only a daily count is kept.
  *
@@ -22,13 +24,6 @@ import { recordLoginFailure, touchVisit } from '@/lib/server/tracking';
 
 const CLIENT_PROBLEMS = new Set(['closed', 'blocked', 'unsupported', 'domain', 'network', 'other', 'in_app']);
 const noStore = { 'Cache-Control': 'no-store' };
-
-function sameOrigin(req: NextRequest): boolean {
-    const site = req.headers.get('sec-fetch-site');
-    if (site) return site === 'same-origin';
-    const origin = req.headers.get('origin');
-    return !origin || origin === req.nextUrl.origin;
-}
 
 export async function POST(req: NextRequest) {
     if (!sameOrigin(req)) return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: noStore });
@@ -52,8 +47,11 @@ export async function POST(req: NextRequest) {
         // cookie, and AuthProvider restores it separately.
         const session = await readSessionCookie();
         if (!session) return NextResponse.json({ signedOut: false, announcement: null }, { headers: noStore });
-        const account = await loadAccount(session.user.role, session.user.uid);
-        if (!account) {
+        const [account, revoked] = await Promise.all([
+            loadAccount(session.user.role, session.user.uid),
+            isRevoked(session),
+        ]);
+        if (!account || revoked) {
             await clearSessionCookies();
             return NextResponse.json({ signedOut: true, announcement: null }, { headers: noStore });
         }

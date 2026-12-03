@@ -14,7 +14,6 @@ import {
     clearPendingSignup,
     clearSessionCookies,
     readPendingSignup,
-    readSessionCookie,
     readSessionCookieWithToken,
     verifySessionToken,
     writePendingSignup,
@@ -38,7 +37,8 @@ import {
     randomLetters,
 } from './server/currentUser';
 import { authorizeHousehold, isAdminIdentity, isAppAdmin, isSafeDocId } from './server/guards';
-import { recordHouseEvent, recordLogin, recordLoginFailure, recordLogout } from './server/tracking';
+import { isRevoked } from './server/revokedSessions';
+import { recordHouseEvent, recordLogin, recordLoginFailure } from './server/tracking';
 import { actorFromUser } from './actor';
 import { accessBlock } from './platform/logic';
 
@@ -450,16 +450,6 @@ export async function loginWithPhoneAndPin(phoneNumber: string, pin: string): Pr
 }
 
 /**
- * Logout
- */
-export async function logout(): Promise<void> {
-    const session = await readSessionCookie().catch(() => null);
-    await recordLogout(session ? identityOf(session.user as User) : null);
-    await clearSessionCookies();
-    await clearPendingSignup();
-}
-
-/**
  * Get current authenticated user (from the verified session cookie).
  */
 export async function getCurrentUser(): Promise<User | null> {
@@ -486,15 +476,20 @@ export async function isAuthenticated(): Promise<boolean> {
  */
 async function renewSession(session: VerifiedSession, originalToken?: string): Promise<User | null> {
     let account: User | null;
+    const revoked = isRevoked(session);
     try {
         account = await loadAccount(session.user.role, session.user.uid);
     } catch (error) {
+        if (await revoked) {
+            await clearSessionCookies();
+            return null;
+        }
         console.error('Session refresh: account lookup failed; keeping current session', error);
         if (originalToken) await writeSessionTokenCookie(originalToken);
         return forClient({ ...session.user, sessionToken: originalToken } as User, session.amr);
     }
-    if (!account) {
-        // Removed, or suspended by a global admin.
+    if (!account || (await revoked)) {
+        // Removed, suspended by a global admin, or signed out.
         await clearSessionCookies();
         return null;
     }

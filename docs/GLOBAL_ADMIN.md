@@ -101,6 +101,7 @@ A suspended person or household is signed out within about 3 minutes and can't s
 | `user_sessions/{id}` | uid, household, role, `startedAt`, `lastSeenAt`, `endedAt`, `endReason` (logout / timeout / signed_in_again), `durationSec`, `startedWithLogin`, method, device |
 | `user_activity/{uid}` | `loginCount`, `lastLoginAt`, `lastLoginMethod`, `visitCount`, `lastActiveAt`, `firstSeenAt`, `totalActiveSec`, `lastVisitDurationSec`, `lastDevice`, `googleVerified` |
 | `activity_events/{id}` | login, logout, login_failed, house_created, house_joined, member_added, member_removed |
+| `revoked_sessions/{hash}` | signed-out sessions: uid, `signedInAt`, `at` (removed after 180 days) |
 | `platform_auth_stats/{YYYY-MM-DD}` | `ok_<method>`, `fail_<method>_<reason>` counters (UTC days) |
 | `admin_audit/{id}` | `at`, actor, action, target, before/after (non-secret fields only), note |
 | `platform/settings` | engagement thresholds, announcement |

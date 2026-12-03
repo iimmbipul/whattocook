@@ -5,10 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useId } from 'react';
 import { CalendarDays, LogOut, Package, Settings, ShieldCheck, ShoppingBasket, User as UserIcon, UtensilsCrossed, type LucideIcon } from 'lucide-react';
 import { useAuth } from './AuthProvider';
-import { logout } from '@/lib/auth';
 import { useLocale } from '@/context/LocaleContext';
 import { supportedLocales, localeLabels, type SupportedLocale } from '@/lib/i18n';
-import { clearDashboardCache } from '@/lib/dashboardCache';
 import { cn } from '@/lib/cn';
 import NotificationBell from './NotificationBell';
 import { Avatar } from './ui/Badge';
@@ -47,7 +45,7 @@ export function displayNameOf(user: { displayName?: string | null; email?: strin
 }
 
 export default function Header() {
-    const { user } = useAuth();
+    const { user, signOut } = useAuth();
     const router = useRouter();
     const pathname = usePathname();
     const { t, locale, setLocale } = useLocale();
@@ -65,18 +63,6 @@ export default function Header() {
         if (role === 'user') routes.push('/admin');
         routes.forEach((route) => router.prefetch(route));
     }, [role, router]);
-
-    const handleLogout = async () => {
-        await logout();
-        // Clear Firebase/Google auth session. The Auth SDK is loaded on demand so
-        // it isn't part of the initial bundle of every page with a header.
-        await Promise.all([import('firebase/auth'), import('@/lib/firebaseAuth')])
-            .then(([{ signOut }, { auth }]) => signOut(auth))
-            .catch(() => {});
-        localStorage.removeItem('meal_planner_user');
-        clearDashboardCache();
-        router.push('/login');
-    };
 
     if (!user) return null;
     const name = displayNameOf(user);
@@ -182,7 +168,7 @@ export default function Header() {
                                 <div className="border-t border-line pt-1">
                                     <button
                                         type="button"
-                                        onClick={() => { setMenuOpen(false); handleLogout(); }}
+                                        onClick={() => { setMenuOpen(false); signOut(); }}
                                         className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-semibold text-danger transition-colors hover:bg-danger-soft"
                                     >
                                         <LogOut size={17} aria-hidden="true" />
