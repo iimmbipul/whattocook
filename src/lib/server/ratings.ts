@@ -1,9 +1,9 @@
 import 'server-only';
 
-import { FieldValue, type DocumentData, type DocumentReference } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type DocumentData, type DocumentReference } from 'firebase-admin/firestore';
 import type { MealDocument, User } from '@/types/meal';
 import { adminFirestore } from './firebaseAdmin';
-import { COOKS_COLLECTION, MEMBERS_COLLECTION, USERS_COLLECTION } from './currentUser';
+import { collectionForRole, COOKS_COLLECTION, MEMBERS_COLLECTION, USERS_COLLECTION } from './currentUser';
 import { isSafeDocId } from './guards';
 import { findMeals } from './mealLookup';
 import {
@@ -18,6 +18,7 @@ import {
     isSessionOpen,
     localTime,
     mergeScores,
+    openedAfterJoining,
     openSessions,
     parseRatingInput,
     ratingDocId,
@@ -104,18 +105,53 @@ function chefFor(meal: MealDocument, session: RatingSession): string | null {
     return isSafeDocId(id) ? id : null;
 }
 
-async function hiredCooks(fs: Fs, hid: string): Promise<string[]> {
-    const snap = await fs.collection(COOKS_COLLECTION).where('linkedUserId', '==', hid).limit(MAX_HIRED_COOKS).get();
-    return snap.docs.map(d => d.id).filter(isSafeDocId).sort();
+/** Account IDs with when each one joined, or null when that isn't recorded. */
+type People = Map<string, Date | null>;
+
+function joinDate(account: DocumentData | undefined): Date | null {
+    const value: unknown = account?.createdAt;
+    if (value instanceof Timestamp) return value.toDate();
+    const seconds = value && typeof value === 'object' ? (value as { seconds?: unknown }).seconds : undefined;
+    if (typeof seconds === 'number') return new Date(seconds * 1000);
+    return typeof value === 'string' ? new Date(value) : null;
 }
 
-function targetsFor(meal: MealDocument, session: RatingSession, raterUid: string, hiredCookUids: string[]): RatingTargets {
+async function joinedAt(fs: Fs, user: User): Promise<Date | null> {
+    return joinDate((await fs.doc(`${collectionForRole(user.role)}/${user.uid}`).get()).data());
+}
+
+/** Those who were there for a session. */
+const presentAt = (people: People, date: string, session: RatingSession) =>
+    [...people].filter(([, joined]) => openedAfterJoining(date, session, joined)).map(([uid]) => uid);
+
+async function hiredCooks(fs: Fs, hid: string): Promise<People> {
+    const snap = await fs.collection(COOKS_COLLECTION).where('linkedUserId', '==', hid).limit(MAX_HIRED_COOKS).get();
+    return new Map(snap.docs.filter(d => isSafeDocId(d.id)).sort((a, b) => (a.id < b.id ? -1 : 1)).map(d => [d.id, joinDate(d.data())]));
+}
+
+/**
+ * The chefs among `uids` who live in this household. The default menu can
+ * carry duties from the household it was copied from; those people are never
+ * shown or rated here.
+ */
+async function householdChefs(fs: Fs, hid: string, uids: (string | null)[]): Promise<People> {
+    const unique = [...new Set(uids)].filter((uid): uid is string => !!uid);
+    if (unique.length === 0) return new Map();
+    const snaps = await fs.getAll(...unique.map(uid => fs.doc(`${uid === hid ? USERS_COLLECTION : MEMBERS_COLLECTION}/${uid}`)));
+    return new Map(snaps
+        .filter(s => s.exists && (s.id === hid || s.data()?.linkedUserId === hid))
+        .map(s => [s.id, joinDate(s.data())]));
+}
+
+/** What `raterUid` can rate. Duties are reshared when someone joins, so a past meal can name a chef who wasn't there yet. */
+function targetsFor(meal: MealDocument, date: string, session: RatingSession, raterUid: string, cooks: People, chefs: People): RatingTargets {
+    const chefUid = chefFor(meal, session);
     return ratingTargets({
         session,
         dishNames: dishNamesFor(meal, session),
         attendance: meal.attendance?.[raterUid],
-        chefUid: chefFor(meal, session),
-        hiredCookUids,
+        chefUid: chefUid && presentAt(chefs, date, session).includes(chefUid) ? chefUid : null,
+        hiredCookUids: presentAt(cooks, date, session),
         raterUid,
     });
 }
@@ -201,13 +237,18 @@ export async function getPendingRatings(user: User, now: Date = new Date()): Pro
     const fs = adminFirestore();
     const hid = user.householdId;
     const open = openSessions(now);
-    const [meals, cooks] = await Promise.all([findMeals(fs, hid, open.map(s => s.date)), hiredCooks(fs, hid)]);
+    const [meals, cooks, joined] = await Promise.all([findMeals(fs, hid, open.map(s => s.date)), hiredCooks(fs, hid), joinedAt(fs, user)]);
 
-    const candidates = open.flatMap(s => {
+    const planned = open.flatMap(s => {
         const meal = meals.get(s.date);
-        if (!meal) return [];
-        const targets = targetsFor(meal, s.session, user.uid, cooks);
-        return targets.dishes.length > 0 || targets.chefUid ? [{ ...s, targets }] : [];
+        return meal && openedAfterJoining(s.date, s.session, joined) ? [{ ...s, meal }] : [];
+    });
+    if (planned.length === 0) return [];
+    const chefs = await householdChefs(fs, hid, planned.map(s => chefFor(s.meal, s.session)));
+
+    const candidates = planned.flatMap(({ date, session, meal }) => {
+        const targets = targetsFor(meal, date, session, user.uid, cooks, chefs);
+        return targets.dishes.length > 0 || targets.chefUid ? [{ date, session, targets }] : [];
     });
     if (candidates.length === 0) return [];
 
@@ -217,7 +258,7 @@ export async function getPendingRatings(user: User, now: Date = new Date()): Pro
 
     const labels = await labelsFor(fs, remaining.flatMap(c => [...c.targets.cookUids, c.targets.chefUid ?? '']));
     return remaining.map(({ date, session, targets }) => {
-        const chefCooked = cooks.length === 0 && !!targets.chefUid;
+        const chefCooked = presentAt(cooks, date, session).length === 0 && !!targets.chefUid;
         return {
             date,
             session,
@@ -247,10 +288,11 @@ export async function recordRating(
 
     const fs = adminFirestore();
     const hid = user.householdId;
-    const [meals, cooks] = await Promise.all([findMeals(fs, hid, [date]), hiredCooks(fs, hid)]);
+    const [meals, cooks, joined] = await Promise.all([findMeals(fs, hid, [date]), hiredCooks(fs, hid), joinedAt(fs, user)]);
     const meal = meals.get(date);
-    if (!meal) return { ok: false, error: 'not-eligible' };
-    const targets = targetsFor(meal, session, user.uid, cooks);
+    if (!meal || !openedAfterJoining(date, session, joined)) return { ok: false, error: 'not-eligible' };
+    const chefs = await householdChefs(fs, hid, [chefFor(meal, session)]);
+    const targets = targetsFor(meal, date, session, user.uid, cooks, chefs);
     if (targets.dishes.length === 0 && !targets.chefUid) return { ok: false, error: 'not-eligible' };
 
     const rating = status === 'submitted' ? parseRatingInput(input, targets) : null;

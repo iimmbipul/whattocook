@@ -4,6 +4,7 @@ import { db, doc, getDoc, updateDoc, deleteField, setDoc, serverTimestamp, colle
 import { MealDocument, MealItem } from '@/types/meal';
 import { asMonthlyDay } from './mealDays';
 import { getCalendarConnection } from './server/calendarTokens';
+import { isHouseholdParticipant } from './server/guards';
 import {
     refreshAccessToken,
     createCalendarEvent,
@@ -164,7 +165,7 @@ async function safeDelete(uid: string, eventId: string): Promise<void> {
  * responsibility assignments. For each slot:
  *   - chef unchanged  → patch existing event (name/ingredients may have changed)
  *   - chef changed    → delete old event, create new one on new chef's cal
- *   - no chef (null)  → delete any existing event
+ *   - no chef (null), or not in this household → delete any existing event
  * Writes the resulting eventId map back onto the meal doc.
  *
  * Called after every meal-mutating write. Failures are logged but never
@@ -207,6 +208,13 @@ export async function syncMealCalendar(householdId: string, mealId: string): Pro
             dinnerChef: responsibility.dinnerId ?? null,
         });
 
+        // The default menu can carry duties from the household it was copied
+        // from, so an assigned chef isn't always someone who lives here. Only
+        // this household's calendars get events.
+        const assigned = [...new Set([responsibility.breakfastLunchId, responsibility.dinnerId])].filter((uid): uid is string => !!uid);
+        const livesHere = await Promise.all(assigned.map(uid => isHouseholdParticipant(householdId, uid, { includeCooks: true })));
+        const chefs = new Set(assigned.filter((_, i) => livesHere[i]));
+
         // Legacy cleanup: earlier versions stored per-meal events under
         // `breakfast` / `lunch` keys. If we see those, delete them from the
         // owning chef's calendar so we don't leave duplicates behind.
@@ -220,7 +228,8 @@ export async function syncMealCalendar(householdId: string, mealId: string): Pro
         const nextEvents: NonNullable<MealDocument['calendarEvents']> = {};
 
         for (const slot of SLOTS) {
-            const chefUid = (responsibility as any)[chefFieldForSlot(slot)] as string | undefined | null;
+            const assignedUid = responsibility[chefFieldForSlot(slot)];
+            const chefUid = assignedUid && chefs.has(assignedUid) ? assignedUid : null;
             const existing = currentEvents[slot];
             const event = chefUid ? buildEvent(slot, mealId, data) : null;
 

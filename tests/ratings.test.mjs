@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     addScore, addToWeeks, attendedSession, average, cleanComment, dishAverages, emptyScore,
-    isSessionOpen, isStars, localTime, mergeScores, openSessions, parseRatingInput, ratingTargets,
+    isSessionOpen, isStars, localTime, mergeScores, openedAfterJoining, openSessions, parseRatingInput, ratingTargets,
     scoreAverage, trendSeries, weekStart,
 } from '../src/lib/ratings/logic.ts';
 
@@ -26,6 +26,22 @@ test('open sessions follow meal boundaries', () => {
     ]);
     assert.equal(isSessionOpen('2026-11-21', 'dinner', at15), false, 'dinner is not rateable before 21:00');
     assert.equal(isSessionOpen('2026-11-19', 'dinner', at10), false, 'expires after 24 hours');
+});
+
+test('nobody is asked about meals from before they joined', () => {
+    const asked = joined => openSessions(at10).filter(s => openedAfterJoining(s.date, s.session, joined)).map(s => s.session);
+    // Open at 10:00 on the 21st: Breakfast + Lunch (opened 20th 14:00) and Dinner (20th 21:00).
+    assert.deepEqual(asked(new Date('2026-11-21T04:00:00Z')), [], 'joined this morning');
+    assert.deepEqual(asked(new Date('2026-11-20T15:31:00Z')), [], 'joined at 21:01, after dinner opened');
+    assert.deepEqual(asked(new Date('2026-11-20T15:30:00Z')), [], 'joined at 21:00 exactly');
+    assert.deepEqual(asked(new Date('2026-11-20T15:29:00Z')), ['dinner'], 'joined at 20:59');
+    assert.deepEqual(asked(new Date('2026-11-20T08:29:00Z')), ['breakfastLunch', 'dinner'], 'joined at 13:59');
+    // 00:30 on the 21st in India is still the 20th in UTC.
+    assert.equal(openedAfterJoining('2026-11-20', 'dinner', new Date('2026-11-20T19:00:00Z')), false);
+    assert.equal(openedAfterJoining('2026-11-21', 'breakfastLunch', new Date('2026-11-20T19:00:00Z')), true);
+    // No join date recorded: an old account.
+    assert.equal(openedAfterJoining('2026-11-20', 'dinner', null), true);
+    assert.equal(openedAfterJoining('2026-11-20', 'dinner', new Date('nonsense')), true);
 });
 
 test('attendance: skipped meals are not rated', () => {
