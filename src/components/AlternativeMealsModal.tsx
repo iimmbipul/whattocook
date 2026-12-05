@@ -1,18 +1,14 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Flame, Scale, Pizza, Sparkles, ChevronRight, RefreshCw, SearchX } from 'lucide-react';
-import {
-    fetchAlternativeMeals,
-    fetchFancyMealsLikeOurs,
-    generateMealDetails,
-    AlternativeMeal,
-    HouseholdMenu,
-} from '@/lib/ai';
-import { getAllMeals, updateMeal } from '@/lib/firestore';
+import { Flame, Scale, Pizza, Sparkles, ChevronRight, RefreshCw, SearchX, Clock, Leaf, Egg, Drumstick, Dumbbell } from 'lucide-react';
+import { fetchSwapSuggestions, generateSwapMealDetails } from '@/lib/ai';
+import type { BaseDiet, DishDiet, SwapSuggestion } from '@/lib/swaps/rules';
+import type { SwapTab } from '@/lib/swaps/prompts';
+import { updateMeal } from '@/lib/firestore';
 import { translateTexts } from '@/lib/translate';
 import { supportedLocales } from '@/lib/i18n';
-import { MealItem, MealItemTranslation } from '@/types/meal';
+import type { MealDocument, MealItem, MealItemTranslation } from '@/types/meal';
 import { useAuth } from './AuthProvider';
 import { actorFromUser } from '@/lib/actor';
 import { useLocale } from '@/context/LocaleContext';
@@ -20,6 +16,7 @@ import { cn } from '@/lib/cn';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Alert } from './ui/Field';
+import { Badge } from './ui/Badge';
 import { Skeleton, Spinner } from './ui/Spinner';
 import { EmptyState } from './ui/Card';
 import MealScopeField from './MealScopeField';
@@ -28,29 +25,29 @@ interface AlternativeMealsModalProps {
     isOpen: boolean;
     onClose: () => void;
     currentMealName: string;
+    /** The dish being replaced, for its numbers at the top of the dialog. */
+    currentMeal?: MealItem;
     mealId: string;
     mealType: 'breakfast' | 'lunch' | 'dinner';
     householdId: string;
     onRefresh: () => void;
 }
 
-type TabType = 'fancy' | 'protein' | 'balanced' | 'unhealthy';
+const TAB_IDS: readonly SwapTab[] = ['fancy', 'protein', 'balanced', 'treat'];
 
-const EMPTY_MEALS: Record<TabType, AlternativeMeal[]> = {
+const EMPTY_MEALS: Record<SwapTab, SwapSuggestion[]> = {
     fancy: [],
     protein: [],
     balanced: [],
-    unhealthy: [],
+    treat: [],
 };
 
-/** Read the household's 30-day menu from Firestore as meal names per slot. */
-async function loadHouseholdMenu(householdId: string): Promise<HouseholdMenu> {
-    const days = await getAllMeals(householdId);
-    days.sort((a, b) => a.id.localeCompare(b.id));
-    const names = (slot: keyof HouseholdMenu) =>
-        days.map((d) => d[slot]?.item_name?.trim()).filter((n): n is string => !!n);
-    return { breakfast: names('breakfast'), lunch: names('lunch'), dinner: names('dinner') };
-}
+const DIET_BADGE: Record<DishDiet, { key: string; tone: 'success' | 'warning' | 'neutral'; Icon: typeof Leaf }> = {
+    vegan: { key: 'swap.diet.vegan', tone: 'success', Icon: Leaf },
+    veg: { key: 'swap.diet.veg', tone: 'success', Icon: Leaf },
+    egg: { key: 'swap.diet.egg', tone: 'warning', Icon: Egg },
+    'non-veg': { key: 'swap.diet.nonVeg', tone: 'neutral', Icon: Drumstick },
+};
 
 async function buildTranslations(
     item_name: string,
@@ -86,10 +83,45 @@ async function buildTranslations(
     return translations;
 }
 
+/** "420 kcal · 22 g protein · 25 min · Veg": whatever is known. */
+function DishFacts({ kcal, protein, minutes, diet, className }: {
+    kcal?: number | null;
+    protein?: number | null;
+    minutes?: number | null;
+    diet?: DishDiet;
+    className?: string;
+}) {
+    const { t } = useLocale();
+    const badge = diet ? DIET_BADGE[diet] : null;
+    return (
+        <span className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted', className)}>
+            {!!kcal && (
+                <span className="inline-flex items-center gap-1">
+                    <Flame size={14} aria-hidden="true" /> {kcal} kcal
+                </span>
+            )}
+            {!!protein && (
+                <span className="inline-flex items-center gap-1">
+                    <Dumbbell size={14} aria-hidden="true" /> {t('swap.proteinG', { grams: protein })}
+                </span>
+            )}
+            {!!minutes && (
+                <span className="inline-flex items-center gap-1">
+                    <Clock size={14} aria-hidden="true" /> {t('mealCard.prepTime', { minutes })}
+                </span>
+            )}
+            {badge && (
+                <Badge tone={badge.tone}><badge.Icon size={12} aria-hidden="true" /> {t(badge.key)}</Badge>
+            )}
+        </span>
+    );
+}
+
 export default function AlternativeMealsModal({
     isOpen,
     onClose,
     currentMealName,
+    currentMeal,
     mealId,
     mealType,
     householdId,
@@ -97,30 +129,31 @@ export default function AlternativeMealsModal({
 }: AlternativeMealsModalProps) {
     const { user: authUser } = useAuth();
     const { t } = useLocale();
-    const [activeTab, setActiveTab] = useState<TabType>('fancy');
-    const [mealsMap, setMealsMap] = useState<Record<TabType, AlternativeMeal[]>>(EMPTY_MEALS);
+    const [activeTab, setActiveTab] = useState<SwapTab>('fancy');
+    const [mealsMap, setMealsMap] = useState<Record<SwapTab, SwapSuggestion[]>>(EMPTY_MEALS);
+    // Mirrors mealsMap so a tab can leave out what the others already show.
+    const mealsRef = useRef<Record<SwapTab, SwapSuggestion[]>>(EMPTY_MEALS);
     const fetchedTabs = useRef<Set<string>>(new Set());
-    // The 30-day menu is read once per modal opening and reused.
-    const menuRef = useRef<HouseholdMenu | null>(null);
+    const [diet, setDiet] = useState<BaseDiet | null>(null);
     const [isLoadingMeals, setIsLoadingMeals] = useState<boolean>(false);
     const [loadError, setLoadError] = useState(false);
     const [reloadToken, setReloadToken] = useState(0);
     // A suggestion the user picked but hasn't confirmed yet.
-    const [pending, setPending] = useState<AlternativeMeal | null>(null);
+    const [pending, setPending] = useState<SwapSuggestion | null>(null);
     const [everyMonth, setEveryMonth] = useState(false);
     const [updatingMealName, setUpdatingMealName] = useState<string | null>(null);
-    const [swapError, setSwapError] = useState(false);
+    const [swapError, setSwapError] = useState<'failed' | 'rules' | null>(null);
 
     // Reset fetched tabs when the modal closes or meal name changes
     useEffect(() => {
         if (!isOpen) {
             fetchedTabs.current.clear();
-            menuRef.current = null;
+            mealsRef.current = EMPTY_MEALS;
             setMealsMap(EMPTY_MEALS);
             setActiveTab('fancy');
             setPending(null);
             setEveryMonth(false);
-            setSwapError(false);
+            setSwapError(null);
             setLoadError(false);
         }
     }, [isOpen, currentMealName]);
@@ -136,18 +169,24 @@ export default function AlternativeMealsModal({
             setIsLoadingMeals(true);
             setLoadError(false);
             try {
-                let results: AlternativeMeal[];
-                if (activeTab === 'fancy') {
-                    if (!menuRef.current) menuRef.current = await loadHouseholdMenu(householdId);
-                    results = await fetchFancyMealsLikeOurs(currentMealName, mealType, menuRef.current);
-                } else {
-                    results = await fetchAlternativeMeals(currentMealName, activeTab);
-                }
+                const shownElsewhere = TAB_IDS
+                    .filter(tab => tab !== activeTab)
+                    .flatMap(tab => mealsRef.current[tab].map(m => m.item_name));
+                const result = await fetchSwapSuggestions({
+                    mealId,
+                    mealType,
+                    tab: activeTab,
+                    currentMealName,
+                    exclude: shownElsewhere,
+                });
                 if (cancelled) return;
-                setMealsMap(prev => ({
-                    ...prev,
-                    [activeTab]: results
-                }));
+                if (!result) {
+                    setLoadError(true);
+                    return;
+                }
+                setDiet(result.diet);
+                mealsRef.current = { ...mealsRef.current, [activeTab]: result.suggestions };
+                setMealsMap(mealsRef.current);
                 fetchedTabs.current.add(cacheKey);
             } catch (err) {
                 console.error("Failed to load alternatives:", err);
@@ -159,27 +198,36 @@ export default function AlternativeMealsModal({
 
         loadMeals();
         return () => { cancelled = true; };
-    }, [isOpen, activeTab, currentMealName, mealType, householdId, reloadToken]);
+    }, [isOpen, activeTab, currentMealName, mealId, mealType, householdId, reloadToken]);
 
     const mealLabel = t(`mealCard.${mealType}`);
     const tabs = [
-        { id: 'fancy' as TabType, label: t('swap.tabFancy'), icon: Sparkles },
-        { id: 'protein' as TabType, label: t('swap.tabProtein'), icon: Flame },
-        { id: 'balanced' as TabType, label: t('swap.tabBalanced'), icon: Scale },
-        { id: 'unhealthy' as TabType, label: t('swap.tabTreat'), icon: Pizza },
+        { id: 'fancy' as SwapTab, label: t('swap.tabFancy'), icon: Sparkles },
+        { id: 'protein' as SwapTab, label: t('swap.tabProtein'), icon: Flame },
+        { id: 'balanced' as SwapTab, label: t('swap.tabBalanced'), icon: Scale },
+        { id: 'treat' as SwapTab, label: t('swap.tabTreat'), icon: Pizza },
     ];
 
     const currentMeals = mealsMap[activeTab];
 
-    const handleSelectMeal = async (selectedMeal: AlternativeMeal) => {
+    const handleSelectMeal = async (selectedMeal: SwapSuggestion) => {
         if (updatingMealName) return; // Prevent multiple clicks
         setUpdatingMealName(selectedMeal.item_name);
-        setSwapError(false);
+        setSwapError(null);
 
         try {
-            // 1. Generate full meal details via AI
-            const data = await generateMealDetails(selectedMeal.item_name);
-            if (!data) throw new Error("Failed to generate meal details");
+            // 1. Write the recipe within the household's food rules (checked on the server)
+            const result = await generateSwapMealDetails({
+                name: selectedMeal.item_name,
+                mealType,
+                kcal: selectedMeal.kcal,
+                protein_g: selectedMeal.protein_g,
+            });
+            if (!result.ok) {
+                setSwapError(result.reason);
+                return;
+            }
+            const data = result.meal;
 
             // 2. Build translations
             const translations = await buildTranslations(
@@ -208,9 +256,9 @@ export default function AlternativeMealsModal({
             };
 
             // 4. Update in Firestore
-            const saved = await updateMeal(mealId, {
-                [mealType]: updatedMeal,
-            } as any, householdId, everyMonth, actorFromUser(authUser));
+            const changes: Partial<MealDocument> = {};
+            changes[mealType] = updatedMeal;
+            const saved = await updateMeal(mealId, changes, householdId, everyMonth, actorFromUser(authUser));
             if (!saved) throw new Error('The swap was not saved');
 
             if (onRefresh) onRefresh();
@@ -218,7 +266,7 @@ export default function AlternativeMealsModal({
 
         } catch (error) {
             console.error("Error updating meal:", error);
-            setSwapError(true);
+            setSwapError('failed');
         } finally {
             setUpdatingMealName(null);
         }
@@ -229,7 +277,7 @@ export default function AlternativeMealsModal({
     // Step 2: confirm the chosen dish before anything is overwritten.
     const confirmFooter = pending ? (
         <>
-            <Button variant="secondary" onClick={() => { setPending(null); setSwapError(false); }} disabled={busy}>
+            <Button variant="secondary" onClick={() => { setPending(null); setSwapError(null); }} disabled={busy}>
                 {t('common.back')}
             </Button>
             <Button onClick={() => handleSelectMeal(pending)} loading={busy} loadingText={t('swap.updating', { name: pending.item_name })}>
@@ -237,6 +285,8 @@ export default function AlternativeMealsModal({
             </Button>
         </>
     ) : undefined;
+
+    const baseline = currentMeal && currentMeal.calories > 0 ? currentMeal : null;
 
     return (
         <Dialog
@@ -251,11 +301,16 @@ export default function AlternativeMealsModal({
             {pending ? (
                 <div className="space-y-4">
                     {pending.description && <p className="text-[15px] leading-relaxed text-ink">{pending.description}</p>}
+                    <DishFacts kcal={pending.kcal} protein={pending.protein_g} minutes={pending.prep_minutes} diet={pending.diet} />
                     <p className="text-sm text-ink-muted">
                         {t('swap.confirmBody', { name: pending.item_name, meal: mealLabel.toLowerCase() })}
                     </p>
                     <MealScopeField mealId={mealId} everyMonth={everyMonth} onChange={setEveryMonth} disabled={busy} />
-                    {swapError && <Alert tone="error">{t('swap.failed')}</Alert>}
+                    {swapError && (
+                        <Alert tone="error">
+                            {swapError === 'rules' ? t('swap.breaksRules', { name: pending.item_name }) : t('swap.failed')}
+                        </Alert>
+                    )}
                     {busy && (
                         <div className="flex items-center gap-2 text-sm text-ink-muted" role="status">
                             <Spinner size={16} /> {t('editMeal.aiWriting')}
@@ -264,6 +319,12 @@ export default function AlternativeMealsModal({
                 </div>
             ) : (
                 <>
+                    {baseline && (
+                        <p className="-mt-1 mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted">
+                            <span className="font-semibold text-ink">{t('swap.nowLabel')}</span>
+                            <DishFacts kcal={baseline.calories} protein={baseline.nutrients?.protein_g} minutes={baseline.prep_time_minutes} />
+                        </p>
+                    )}
                     <div role="group" aria-label={t('swap.title', { meal: mealLabel.toLowerCase() })} className="-mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1 scrollbar-hide sm:-mx-6 sm:px-6">
                         {tabs.map((tab) => {
                             const Icon = tab.icon;
@@ -286,13 +347,20 @@ export default function AlternativeMealsModal({
                         })}
                     </div>
 
+                    {diet && diet !== 'non-veg' && (
+                        <p className="mb-3 flex items-start gap-1.5 text-sm text-ink-muted">
+                            <Leaf size={15} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
+                            {t(`swap.dietNote.${diet}`)}
+                        </p>
+                    )}
+
                     {isLoadingMeals ? (
                         <div className="space-y-2" role="status" aria-label={activeTab === 'fancy' ? t('swap.loadingMenu') : t('swap.loading')}>
                             <p className="mb-3 flex items-center gap-2 text-sm text-ink-muted">
                                 <Spinner size={14} />
                                 {activeTab === 'fancy' ? t('swap.loadingMenu') : t('swap.loading')}
                             </p>
-                            {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-[72px] w-full rounded-2xl" />)}
+                            {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-[96px] w-full rounded-2xl" />)}
                         </div>
                     ) : loadError ? (
                         <EmptyState
@@ -310,8 +378,8 @@ export default function AlternativeMealsModal({
                         <div className="space-y-2">
                             {activeTab === 'fancy' && <p className="mb-3 text-sm text-ink-muted">{t('swap.fancyIntro')}</p>}
                             <ul className="space-y-2">
-                                {currentMeals.map((m, idx) => (
-                                    <li key={idx}>
+                                {currentMeals.map((m) => (
+                                    <li key={m.item_name}>
                                         <button
                                             type="button"
                                             onClick={() => setPending(m)}
@@ -320,6 +388,7 @@ export default function AlternativeMealsModal({
                                             <div className="min-w-0 flex-1">
                                                 <p className="font-semibold text-ink">{m.item_name}</p>
                                                 {m.description && <p className="mt-0.5 line-clamp-2 text-sm leading-relaxed text-ink-muted">{m.description}</p>}
+                                                <DishFacts className="mt-2" kcal={m.kcal} protein={m.protein_g} minutes={m.prep_minutes} diet={m.diet} />
                                             </div>
                                             <ChevronRight size={18} className="shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                                         </button>
