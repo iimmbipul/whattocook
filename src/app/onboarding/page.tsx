@@ -16,6 +16,7 @@ import {
     type OnboardingProblem,
     type OnboardingStep,
 } from '@/lib/onboardingFlow';
+import { formatPhone } from '@/lib/loginId';
 import type { User } from '@/types/meal';
 import JoinForm, { JOIN_FORM_ID } from '@/components/onboarding/JoinForm';
 import OnboardingShell from '@/components/onboarding/OnboardingShell';
@@ -42,14 +43,21 @@ function forget(keys: string[]) {
     try { keys.forEach(key => localStorage.removeItem(key)); } catch { /* storage unavailable */ }
 }
 
-/** The verified Google sign-up waiting on the server: null once it has expired, undefined if we couldn't ask. */
-async function pendingSignup(): Promise<{ email: string; displayName?: string | null } | null | undefined> {
+type PendingSignup = {
+    /** What they sign in with: the Google email, or the phone number of a password sign-up. */
+    login?: string;
+    email?: string | null;
+    displayName?: string | null;
+};
+
+/** The verified sign-up waiting on the server: null once it has expired, undefined if we couldn't ask. */
+async function pendingSignup(): Promise<PendingSignup | null | undefined> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
         const res = await fetch('/api/onboarding', { cache: 'no-store', signal: controller.signal });
         if (!res.ok) return undefined;
-        return ((await res.json()) as { pending: { email: string; displayName?: string | null } | null }).pending;
+        return ((await res.json()) as { pending: PendingSignup | null }).pending;
     } catch {
         return undefined;
     } finally {
@@ -73,6 +81,7 @@ function Onboarding() {
     const { t } = useLocale();
     const shortScreen = useShortScreen();
 
+    /** `email` is the sign-in id: an email, or a phone number for a password sign-up. */
     const [who, setWho] = useState<{ email: string; name: string } | null>(null);
     const [plan, setPlan] = useState<DietPlanId>(DEFAULT_DIET_PLAN);
     const [houseCode, setHouseCode] = useState('');
@@ -119,7 +128,7 @@ function Onboarding() {
             const onThisDevice = stored(PENDING_EMAIL);
             const pending = await pendingSignup();
             if (done.current) return;
-            const email = pending?.email ?? onThisDevice;
+            const email = pending?.login ?? pending?.email ?? onThisDevice;
             if (!email) {
                 router.replace('/login');
                 return;
@@ -361,7 +370,7 @@ function Onboarding() {
             </div>
             <div className="mt-8 text-center">
                 <p className="text-sm text-ink-muted">
-                    {t('onboarding.signedInAs')} <span className="block break-all font-medium text-ink">{who.email}</span>
+                    {t('onboarding.signedInAs')} <span className="block break-all font-medium text-ink">{who.email.includes('@') ? who.email : formatPhone(who.email)}</span>
                 </p>
                 <Button variant="ghost" className="mt-1" onClick={switchAccount}>{t('onboarding.useAnother')}</Button>
             </div>

@@ -23,10 +23,12 @@ import {
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider';
 import { useLocale } from '@/context/LocaleContext';
-import { ArrowLeft, ArrowRight, CalendarDays, ChefHat, Copy, ExternalLink, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, ChefHat, Copy, ExternalLink, Smartphone, Users } from 'lucide-react';
 import WelcomeLayout from '@/components/onboarding/WelcomeLayout';
+import { CreateAccount, PasswordSignIn } from '@/components/login/PasswordForms';
 import { Button } from '@/components/ui/Button';
 import { Alert, Field, TextInput } from '@/components/ui/Field';
+import { formatPhone } from '@/lib/loginId';
 
 declare global {
     interface Window {
@@ -85,11 +87,21 @@ const readInApp = () => (isInReactNativeWebView() ? null : inAppBrowser(navigato
 
 type Message = { tone: 'error' | 'warning'; text: string };
 
+/** Google (the first screen), a cook's phone + PIN, phone/email + password, or a new account. */
+type View = 'google' | 'cook' | 'password' | 'signup';
+
+const TITLES: Record<View, string> = {
+    google: 'login.headline',
+    cook: 'login.cookTitle',
+    password: 'login.pw.title',
+    signup: 'login.signup.title',
+};
+
 export default function LoginPage() {
     const [message, setMessage] = useState<Message | null>(null);
     const [offerSameTab, setOfferSameTab] = useState(false);
     const [loading, setLoading] = useState(false);
-    const [view, setView] = useState<'google' | 'cook'>('google');
+    const [view, setView] = useState<View>('google');
     const [phoneNumber, setPhoneNumber] = useState('');
     const [pin, setPin] = useState('');
     const [linkCopied, setLinkCopied] = useState(false);
@@ -101,18 +113,27 @@ export default function LoginPage() {
     // A sign-up started in the last half hour on this device can simply go on.
     const [unfinished, setUnfinished] = useState<string | null>(null);
     useEffect(() => {
-        let email: string | null = null;
-        try { email = localStorage.getItem('pendingRegistrationEmail'); } catch { /* storage unavailable */ }
-        if (!email) return;
+        let login: string | null = null;
+        try { login = localStorage.getItem('pendingRegistrationEmail'); } catch { /* storage unavailable */ }
+        if (!login) return;
         let active = true;
         fetch('/api/onboarding', { cache: 'no-store' })
-            .then(r => (r.ok ? (r.json() as Promise<{ pending: { email: string } | null }>) : null))
-            .then(data => { if (active && data?.pending?.email === email) setUnfinished(email); })
+            .then(r => (r.ok ? (r.json() as Promise<{ pending: { login?: string; email?: string | null } | null }>) : null))
+            .then(data => {
+                const pending = data?.pending;
+                if (active && pending && (pending.login ?? pending.email) === login) setUnfinished(login);
+            })
             .catch(() => { });
         return () => { active = false; };
     }, []);
 
     const setError = (text: string) => setMessage(text ? { tone: 'error', text } : null);
+
+    const show = (next: View) => {
+        setView(next);
+        setMessage(null);
+        setOfferSameTab(false);
+    };
 
     // The server verifies the Google ID token and only trusts the identity in
     // it — the client never tells the server who it is.
@@ -333,8 +354,15 @@ export default function LoginPage() {
 
     return (
         <WelcomeLayout
-            title={view === 'google' ? t('login.headline') : t('login.cookTitle')}
-            footer={view === 'google' ? t('login.newHere') : undefined}
+            title={t(TITLES[view])}
+            footer={view === 'google' ? (
+                <>
+                    {t('login.newHere')}{' '}
+                    <button type="button" onClick={() => show('signup')} disabled={loading} className="font-semibold text-accent-strong underline-offset-2 hover:underline">
+                        {t('login.createAccount')}
+                    </button>
+                </>
+            ) : undefined}
         >
             {view === 'google' && (
                 <ul className="mb-6 space-y-2.5">
@@ -390,7 +418,7 @@ export default function LoginPage() {
                         >
                             <span className="min-w-0 flex-1">
                                 <span className="block text-[15px] font-semibold text-ink">{t('login.resume')}</span>
-                                <span className="block truncate text-sm text-ink-muted">{unfinished}</span>
+                                <span className="block truncate text-sm text-ink-muted">{unfinished.includes('@') ? unfinished : formatPhone(unfinished)}</span>
                             </span>
                             <ArrowRight size={18} className="shrink-0 text-accent-strong" aria-hidden="true" />
                         </button>
@@ -419,10 +447,18 @@ export default function LoginPage() {
                         <span className="h-px flex-1 bg-line" /> {t('login.orDivider')} <span className="h-px flex-1 bg-line" />
                     </div>
 
-                    <Button variant="ghost" fullWidth leadingIcon={<ChefHat size={17} aria-hidden="true" />} onClick={() => { setView('cook'); setMessage(null); setOfferSameTab(false); }}>
+                    <Button variant="secondary" size="lg" fullWidth wrap leadingIcon={<Smartphone size={18} aria-hidden="true" />} onClick={() => show('password')} disabled={loading}>
+                        {t('login.passwordLink')}
+                    </Button>
+
+                    <Button variant="ghost" fullWidth wrap leadingIcon={<ChefHat size={17} aria-hidden="true" />} onClick={() => show('cook')} disabled={loading}>
                         {t('login.cookLink')}
                     </Button>
                 </div>
+            ) : view === 'password' ? (
+                <PasswordSignIn onBack={() => show('google')} onCreate={() => show('signup')} />
+            ) : view === 'signup' ? (
+                <CreateAccount onBack={() => show('google')} onSignIn={() => show('password')} />
             ) : (
                 <form onSubmit={handleCookSignIn} className="space-y-4">
                     <Field label={t('login.phoneLabel')} required>

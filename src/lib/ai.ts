@@ -211,7 +211,7 @@ export type MonthlyPlanDay = z.infer<typeof monthlyPlanSchema>['days'][0];
 
 export async function generate30DayPlan(category: string): Promise<MonthlyPlanDay[]> {
     try {
-        // Signed-in owners (diet change) or a verified Google sign-up in progress (onboarding).
+        // Signed-in owners (diet change) or a sign-up in progress (onboarding), Google or phone alike.
         if (!(await getSessionUser()) && !(await readPendingSignup())) return [];
         if (typeof category !== 'string' || !category.trim() || category.length > 40) return [];
         return await runWithFallback('30-day plan', async ({ model, maxRetries }) => {

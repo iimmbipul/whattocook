@@ -21,9 +21,9 @@
         "googleError": "Sign-in failed. Please try again.",
         "welcome": "Welcome to WhatToCook",
         "tagline": "Plan meals, share cooking, skip the guesswork.",
-        "newHere": "New here? Sign in with Google to create or join a household.",
+        "newHere": "New here? Sign in with Google, or create an account with your phone number.",
         "orDivider": "or",
-        "cookLink": "I’m a cook — sign in with my phone",
+        "cookLink": "I’m a cook — sign in with my phone and PIN",
         "cookTitle": "Cook sign-in",
         "phoneLabel": "Phone number",
         "pinLabel": "PIN",
@@ -48,7 +48,52 @@
         "value1": "Breakfast, lunch and dinner for 30 days",
         "value2": "One plan the whole family can see",
         "value3": "Share cooking with family or your cook",
-        "resume": "Continue setting up"
+        "resume": "Continue setting up",
+        "createAccount": "Create an account",
+        "passwordLink": "Sign in with phone or email",
+        "backToOptions": "Other ways to sign in",
+        "pw": {
+            "title": "Sign in with phone or email",
+            "idLabel": "Phone number or email",
+            "idPlaceholder": "98765 43210 or name@example.com",
+            "passwordLabel": "Password",
+            "show": "Show password",
+            "hide": "Hide password",
+            "submit": "Sign in",
+            "submitting": "Signing in…",
+            "missing": "Enter your phone number or email, and your password.",
+            "forgot": "Forgot your password? Ask your household’s owner to set a new one for you. Owners can ask the WhatToCook admin.",
+            "noAccount": "No account yet?",
+            "errors": {
+                "invalid": "That phone number or email and password don’t match. After 5 wrong tries, sign-in is paused for 15 minutes.",
+                "user_suspended": "This account has been suspended. Please contact the app admin.",
+                "house_suspended": "This household has been suspended. Please contact the app admin.",
+                "failed": "Sign-in failed. Please try again."
+            }
+        },
+        "signup": {
+            "title": "Create your account",
+            "intro": "You’ll sign in with your mobile number and a password. Next, you’ll start a household or join one.",
+            "nameLabel": "Your name",
+            "phoneLabel": "Mobile number",
+            "phoneHint": "You’ll sign in with this number. Outside India, start with + and the country code.",
+            "emailLabel": "Email (optional)",
+            "emailHint": "You can sign in with this too.",
+            "passwordLabel": "Password",
+            "passwordHint": "At least {{count}} characters.",
+            "submit": "Continue",
+            "submitting": "Saving…",
+            "haveAccount": "Already have an account?",
+            "errors": {
+                "name": "Enter your name.",
+                "phone": "Enter a 10-digit mobile number, or start with + and the country code.",
+                "phone_taken": "This number already has an account. Sign in instead.",
+                "email": "Enter a valid email, or leave it empty.",
+                "email_taken": "This email already has an account. Sign in with it instead.",
+                "password": "Use at least {{count}} characters.",
+                "failed": "Couldn’t save your details. Please try again."
+            }
+        }
     },
     "dashboard": {
         "loading": "Loading...",
@@ -219,7 +264,18 @@
         "confirmUpdateDates": "This will update ALL meal dates to the current month. Continue?",
         "assignTitle": "Assign Daily Responsibilities",
         "assignDesc": "Select one or more dates and assign members to cook",
-        "backButton": "← Back to Dashboard"
+        "backButton": "← Back to Dashboard",
+        "passwords": {
+            "title": "Forgotten passwords",
+            "desc": "Members who sign in with a phone number or email and a password. If one forgets it, set a new one here and pass it on.",
+            "reset": "Reset password",
+            "confirmTitle": "Reset {{name}}’s password?",
+            "confirmBody": "Their current password stops working at once. You’ll see a new one-time password to pass on to them.",
+            "confirm": "Reset",
+            "newLabel": "New password",
+            "passOn": "Give this to {{name}} now; it won’t be shown again. They can change it on their profile.",
+            "failed": "Couldn’t reset the password. Please try again."
+        }
     },
     "notifications": {
         "title": "Notifications",
@@ -906,7 +962,7 @@
             },
             "expired": {
                 "title": "Your sign-in has timed out",
-                "body": "Sign in with Google again and you’ll come back here with your answers."
+                "body": "Start again from the sign-in page and you’ll come back here with your answers."
             },
             "failed": {
                 "title": "That didn’t work",
@@ -964,5 +1020,18 @@
         "cookTitle": "Have a cook at home?",
         "cookBody": "Add them in Profile so they can see the plan on their phone.",
         "open": "See today’s menu"
+    },
+    "account": {
+        "password": {
+            "title": "Password",
+            "desc": "You sign in with your phone number or email and this password.",
+            "change": "Change",
+            "current": "Current password",
+            "new": "New password",
+            "save": "Save password",
+            "saved": "Password changed.",
+            "wrong": "That isn’t your current password.",
+            "failed": "Couldn’t change the password. Please try again."
+        }
     }
 }

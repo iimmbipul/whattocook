@@ -11,7 +11,7 @@
  *
  * Pure module (node:crypto + process.env) so it can be unit-tested with Node.
  */
-import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 
 const PREFIX = 'scrypt';
 const FORMAT_VERSION = '1';
@@ -117,4 +117,16 @@ export async function verifySecret(
 /** Spend the same time as a real verification (used when no record matched). */
 export async function dummyVerify(secret: string): Promise<void> {
     await scryptAsync(Buffer.from(String(secret).slice(0, MAX_SECRET_LENGTH), 'utf8'), randomBytes(SALT_BYTES), LOG2_N, R, P);
+}
+
+/** Letters and digits that can't be mistaken for each other when read out (no i, l, o, 0, 1). */
+const TEMP_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/**
+ * A one-time password an owner or app admin passes on after a reset, such
+ * as "k7mq-x2fp-9adn": easy to read out, and the person changes it afterwards.
+ */
+export function temporaryPassword(): string {
+    const pick = () => TEMP_ALPHABET[randomInt(TEMP_ALPHABET.length)];
+    return [0, 1, 2].map(() => Array.from({ length: 4 }, pick).join('')).join('-');
 }

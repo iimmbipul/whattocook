@@ -71,10 +71,13 @@ export interface MealDocument {
 /** A household participant as returned by getAllHouseholdMembers. */
 export interface HouseholdMember {
   uid: string;
+  /** Empty for someone who signs in with a phone number and has no email. */
   email: string;
   role: string;
   label: string;
   phoneNumber?: string;
+  /** A member who signs in with a password: the owner can set a new one. */
+  passwordLogin?: boolean;
 }
 
 export interface User {
@@ -102,6 +105,11 @@ export interface User {
    * authorized on the server.
    */
   appAdmin?: boolean;
+  /**
+   * Display only: how this session signed in ("password" shows Change
+   * password on the profile). Not trusted by the server.
+   */
+  signedInWith?: 'google' | 'pin' | 'password';
 }
 
 export type NotificationType =

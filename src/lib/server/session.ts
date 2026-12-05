@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
 import type { User, UserRole } from '@/types/meal';
 import { deriveKey, signToken, verifyToken, type TokenPurpose } from './token';
+import { seal, secretKey, unseal } from './secretBox';
 
 /**
  * Signed session cookie.
@@ -48,10 +49,36 @@ export interface VerifiedSession {
     fresh: boolean;
 }
 
+/**
+ * Someone who proved who they are but has no account yet: a verified Google
+ * identity, or a password sign-up (name, phone, optional email, password).
+ */
 export interface PendingSignup {
-    email: string;
+    method: 'google' | 'password';
+    /** The verified Google email, or a password sign-up's optional email. */
+    email?: string;
+    /** Password sign-up: the phone number it signs in with (+91…). */
+    phone?: string;
     displayName?: string;
     photoURL?: string;
+    /** Password sign-up: the password's hash. Sealed inside the cookie; never sent to the page. */
+    passwordHash?: string;
+}
+
+/** What a pending sign-up signs in with: the Google email, or the phone of a password sign-up. */
+export function pendingLogin(pending: PendingSignup): string {
+    return (pending.method === 'password' ? pending.phone : pending.email) ?? '';
+}
+
+/** A pending sign-up as the onboarding page may see it (never the password hash). */
+export function pendingForPage(pending: PendingSignup | null) {
+    if (!pending) return null;
+    return {
+        method: pending.method,
+        login: pendingLogin(pending),
+        email: pending.email ?? null,
+        displayName: pending.displayName ?? null,
+    };
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -196,21 +223,30 @@ export async function clearSessionCookies(): Promise<void> {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Pending sign-up: a verified Google identity with no account yet.
-// Set by loginWithGoogle, consumed by createNewHousehold/joinHousehold.
+// Pending sign-up: a verified Google identity, or a password sign-up, with
+// no account yet. Set by loginWithGoogle / startPasswordSignup, consumed by
+// createNewHousehold/joinHousehold.
 // ─────────────────────────────────────────────────────────────
+
+/** The password hash rides in the cookie encrypted, so the browser can't read it. */
+const pendingPasswordKey = () => secretKey(masterSecret(), 'pending-password');
+
+const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
 export async function writePendingSignup(pending: PendingSignup): Promise<void> {
     const now = nowSeconds();
     const token = signToken(
         {
             typ: 'pending-signup',
-            ver: 1,
+            ver: 2,
             iat: now,
             exp: now + PENDING_SIGNUP_LIFETIME_SECONDS,
-            email: pending.email,
+            method: pending.method,
+            email: pending.email ?? null,
+            phone: pending.phone ?? null,
             displayName: pending.displayName ?? null,
             photoURL: pending.photoURL ?? null,
+            pw: pending.passwordHash ? seal(pending.passwordHash, pendingPasswordKey()) : null,
         },
         keyFor('pending-signup'),
     );
@@ -222,14 +258,19 @@ export async function readPendingSignup(): Promise<PendingSignup | null> {
     try {
         const store = await cookies();
         const payload = verifyToken(store.get(PENDING_SIGNUP_COOKIE)?.value, keyFor('pending-signup'));
-        if (!payload || payload.typ !== 'pending-signup' || payload.ver !== 1) return null;
+        if (!payload || payload.typ !== 'pending-signup' || (payload.ver !== 1 && payload.ver !== 2)) return null;
         if (!isNumber(payload.exp) || payload.exp <= nowSeconds()) return null;
-        if (typeof payload.email !== 'string' || !payload.email.includes('@')) return null;
-        return {
-            email: payload.email,
-            displayName: typeof payload.displayName === 'string' ? payload.displayName : undefined,
-            photoURL: typeof payload.photoURL === 'string' ? payload.photoURL : undefined,
-        };
+        const email = isString(payload.email) && payload.email.includes('@') ? payload.email : undefined;
+        const displayName = isString(payload.displayName) ? payload.displayName : undefined;
+        // Version 1 cookies (from before password sign-ups) are all Google.
+        if (payload.ver === 1 || payload.method === 'google') {
+            if (!email) return null;
+            return { method: 'google', email, displayName, photoURL: isString(payload.photoURL) ? payload.photoURL : undefined };
+        }
+        if (payload.method !== 'password') return null;
+        const passwordHash = unseal(payload.pw, pendingPasswordKey());
+        if (!isString(payload.phone) || !/^\+\d{8,15}$/.test(payload.phone) || !passwordHash || !displayName) return null;
+        return { method: 'password', phone: payload.phone, email, displayName, passwordHash };
     } catch (err) {
         console.error('[session] cannot read pending sign-up:', err);
         return null;

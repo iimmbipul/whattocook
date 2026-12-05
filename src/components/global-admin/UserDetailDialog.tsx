@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Laptop, Smartphone, Tablet, HelpCircle } from 'lucide-react';
-import { getUserDetail, setUserStatus, unlockUser } from '@/lib/globalAdmin';
+import { getUserDetail, resetUserPassword, setUserStatus, unlockUser } from '@/lib/globalAdmin';
 import type { SessionRow } from '@/lib/platform/types';
 import { Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +27,26 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
     );
 }
 
+const methodName = (method: string | null | undefined) =>
+    method === 'pin' ? 'PIN' : method === 'password' ? 'Password' : method === 'google' ? 'Google' : (method ?? 'Other');
+
+/** A password set by a reset, shown once to pass on. */
+function OneTimePassword({ password, who }: { password: string; who: string }) {
+    const [copied, setCopied] = useState(false);
+    const copy = () => {
+        navigator.clipboard?.writeText(password).then(() => setCopied(true), () => { });
+    };
+    return (
+        <Alert tone="success">
+            <p>New password for {who}. Pass it on now: it won&apos;t be shown again. They can change it on their profile.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+                <code className="rounded-lg bg-surface px-3 py-1.5 font-mono text-base font-semibold tracking-wider text-ink">{password}</code>
+                <Button size="sm" variant="secondary" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+            </div>
+        </Alert>
+    );
+}
+
 export function SessionStatus({ row }: { row: SessionRow }) {
     if (row.status === 'active') return <Badge tone="success">Online</Badge>;
     if (row.status === 'idle') return <Badge tone="neutral">Idle</Badge>;
@@ -37,6 +57,9 @@ export default function UserDetailDialog({ uid, onClose, onOpenHouse, onChanged 
     const q = useAdminQuery(() => (uid ? getUserDetail(uid, currentTz()) : Promise.resolve({ ok: false as const, error: '' })), [uid]);
     const [statusOpen, setStatusOpen] = useState(false);
     const [unlocking, setUnlocking] = useState(false);
+    const [confirmReset, setConfirmReset] = useState(false);
+    const [resetting, setResetting] = useState(false);
+    const [newPassword, setNewPassword] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
     const d = uid && q.data && q.data.user.uid === uid ? q.data : null;
     const u = d?.user;
@@ -46,20 +69,46 @@ export default function UserDetailDialog({ uid, onClose, onOpenHouse, onChanged 
         setUnlocking(true);
         const r = await unlockUser(u.uid).catch(() => ({ ok: false as const, error: 'Could not reach the server.' }));
         setUnlocking(false);
-        setMessage(r.ok ? 'Unlocked. They can try their PIN again now.' : r.error);
+        setMessage(r.ok ? `Unlocked. They can try their ${u.role === 'cook' ? 'PIN' : 'password'} again now.` : r.error);
         if (r.ok) { q.reload(); onChanged(); }
     };
 
+    const resetPassword = async () => {
+        if (!u) return;
+        setResetting(true);
+        const r = await resetUserPassword(u.uid).catch(() => ({ ok: false as const, error: 'Could not reach the server.' }));
+        setResetting(false);
+        setConfirmReset(false);
+        if (r.ok) {
+            setNewPassword(r.data.password);
+            setMessage(null);
+            q.reload();
+            onChanged();
+        } else {
+            setMessage(r.error);
+        }
+    };
+
+    const close = () => {
+        setMessage(null);
+        setNewPassword(null);
+        setConfirmReset(false);
+        onClose();
+    };
+
     return (
-        <Dialog open={!!uid} onClose={() => { setMessage(null); onClose(); }} size="lg" title={u?.name ?? 'Person'} description={u ? `${u.email ?? 'Signs in with phone + PIN'} · ${u.houseName}` : undefined}>
+        <Dialog open={!!uid} onClose={close} size="lg" title={u?.name ?? 'Person'} description={u ? `${u.email ?? u.loginPhone ?? 'Signs in with phone + PIN'} · ${u.houseName}` : undefined}>
             {!d || !u ? (q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : <div className="space-y-3"><Skeleton className="h-24 rounded-xl" /><Skeleton className="h-48 rounded-xl" /></div>) : (
                 <div className="space-y-5">
                     <div className="flex flex-wrap items-center gap-2">
                         <RoleBadge role={u.role} appAdmin={u.appAdmin} />
                         <StatusBadge status={u.status} houseStatus={u.houseStatus} lockedUntil={u.lockedUntil} />
                         <EngagementBadge value={u.engagement} />
-                        <div className="ml-auto flex gap-2">
+                        <div className="ml-auto flex flex-wrap gap-2">
                             {u.lockedUntil && <Button size="sm" variant="secondary" loading={unlocking} onClick={unlock}>Unlock</Button>}
+                            {u.loginPhone && !confirmReset && (
+                                <Button size="sm" variant="secondary" onClick={() => { setConfirmReset(true); setNewPassword(null); setMessage(null); }}>Reset password</Button>
+                            )}
                             {u.status === 'suspended' ? (
                                 <Button size="sm" onClick={() => setStatusOpen(true)}>Reactivate</Button>
                             ) : (
@@ -68,6 +117,16 @@ export default function UserDetailDialog({ uid, onClose, onOpenHouse, onChanged 
                         </div>
                     </div>
                     {message && <Alert tone="info">{message}</Alert>}
+                    {confirmReset && (
+                        <Alert tone="warning">
+                            <p>Give {u.name} a new one-time password? Their current password stops working at once. You&apos;ll see the new one here once, to pass on to them.</p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                <Button size="sm" loading={resetting} onClick={resetPassword}>Set new password</Button>
+                                <Button size="sm" variant="secondary" disabled={resetting} onClick={() => setConfirmReset(false)}>Cancel</Button>
+                            </div>
+                        </Alert>
+                    )}
+                    {newPassword && <OneTimePassword password={newPassword} who={u.name} />}
                     {u.status === 'suspended' && <Alert tone="warning">Suspended{u.statusReason ? `: ${u.statusReason}` : ''}. They can&apos;t sign in.</Alert>}
                     {u.houseStatus === 'suspended' && u.status !== 'suspended' && <Alert tone="warning">Their household is suspended, so they can&apos;t sign in.</Alert>}
 
@@ -78,18 +137,19 @@ export default function UserDetailDialog({ uid, onClose, onOpenHouse, onChanged 
                                 <Row label="User ID"><span className="font-mono text-xs">{u.uid}</span></Row>
                                 <Row label="Email">{u.email ?? '—'}</Row>
                                 <Row label="Phone">{u.phone ?? '—'}</Row>
+                                {u.loginPhone && <Row label="Signs in with">{u.loginPhone} + password</Row>}
                                 <Row label="Household">
                                     <button type="button" className="font-medium text-accent-strong underline-offset-2 hover:underline" onClick={() => onOpenHouse(u.householdId)}>{u.houseName}</button>
                                 </Row>
                                 {u.houseCode && <Row label="House code">{u.houseCode}</Row>}
                                 <Row label="Joined">{fmtDate(u.createdAt)}</Row>
-                                <Row label="Verification">{u.role === 'cook' ? 'Phone + PIN' : u.googleVerified ? 'Google-verified email' : 'Not seen signing in with Google yet'}</Row>
+                                <Row label="Verification">{u.role === 'cook' ? 'Phone + PIN' : u.loginPhone ? 'Phone + password (not verified)' : u.googleVerified ? 'Google-verified email' : 'Not seen signing in with Google yet'}</Row>
                             </dl>
                         </section>
                         <section>
                             <h3 className="mb-1 text-sm font-semibold text-ink">Usage</h3>
                             <dl>
-                                <Row label="Last sign-in">{u.lastLoginAt ? `${fmtDateTime(u.lastLoginAt)}${u.lastLoginMethod ? ` (${u.lastLoginMethod === 'pin' ? 'PIN' : u.lastLoginMethod === 'google' ? 'Google' : u.lastLoginMethod})` : ''}` : 'Never recorded'}</Row>
+                                <Row label="Last sign-in">{u.lastLoginAt ? `${fmtDateTime(u.lastLoginAt)}${u.lastLoginMethod ? ` (${methodName(u.lastLoginMethod)})` : ''}` : 'Never recorded'}</Row>
                                 <Row label="Last active">{fmtDateTime(u.lastActiveAt)}</Row>
                                 <Row label="Sign-ins">{fmtNumber(u.loginCount)}</Row>
                                 <Row label="Sessions">{fmtNumber(u.sessionCount)} total · {u.sessions7d} in 7 days · {u.sessions30} in 30 days</Row>
@@ -133,7 +193,7 @@ export default function UserDetailDialog({ uid, onClose, onOpenHouse, onChanged 
                                                 <td className="px-3 py-2 text-ink">{fmtDateTime(s.startedAt)}</td>
                                                 <td className="px-3 py-2 text-ink" style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtDuration(s.durationSec)}</td>
                                                 <td className="px-3 py-2 text-ink-muted">{s.device.browser} · {s.device.os}</td>
-                                                <td className="px-3 py-2 text-ink-muted">{s.startedWithLogin ? `Sign-in (${s.method === 'pin' ? 'PIN' : 'Google'})` : 'Returned'}</td>
+                                                <td className="px-3 py-2 text-ink-muted">{s.startedWithLogin ? `Sign-in (${methodName(s.method)})` : 'Returned'}</td>
                                                 <td className="px-3 py-2"><SessionStatus row={s} /></td>
                                             </tr>
                                         ))}
