@@ -11,7 +11,8 @@ import { useGroceryView } from './useGroceryView';
 
 /**
  * Grocery cards at the top of Today: the stock check for whoever reports
- * stock (the cook), and a "to buy" summary for members and the owner.
+ * stock (the cook, or an owner with no cook, who starts it with a button),
+ * and a "to buy" summary for members and the owner.
  */
 export default function GroceryToday() {
     const { user } = useAuth();
@@ -33,7 +34,7 @@ export default function GroceryToday() {
     return (
         <>
             {/* The card keeps the list it opened with, so it stays to show "All done". */}
-            {view.canCheck && <StockCheckCard key={view.today} uid={user.uid} view={view} />}
+            {view.canCheck && <StockCheckCard key={view.today} uid={user.uid} view={view} startWithButton={user.role !== 'cook'} />}
             {showList && (
                 <Link href="/groceries" className="mb-5 block rounded-2xl focus-visible:outline-2">
                     <Card className="flex items-center gap-3 p-4 transition-colors hover:border-line-strong">
