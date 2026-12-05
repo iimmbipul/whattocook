@@ -96,7 +96,7 @@ export default function SessionsTab({ onOpenUser }: { onOpenUser: (uid: string) 
                                         <td className="px-3 py-2 text-ink">{fmtDateTime(r.startedAt)}</td>
                                         <td className="px-3 py-2 text-ink" style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtDuration(r.durationSec)}</td>
                                         <td className="px-3 py-2 text-ink-muted">{DEVICE_LABEL[r.device.type] ?? r.device.type} · {r.device.browser} · {r.device.os}</td>
-                                        <td className="px-3 py-2 text-ink-muted">{r.startedWithLogin ? `Sign-in (${r.method === 'pin' ? 'PIN' : 'Google'})` : 'Returned'}</td>
+                                        <td className="px-3 py-2 text-ink-muted">{r.startedWithLogin ? `Sign-in (${r.method === 'pin' ? 'PIN' : r.method === 'password' ? 'Password' : 'Google'})` : 'Returned'}</td>
                                         <td className="px-3 py-2"><SessionStatus row={r} /></td>
                                     </tr>
                                 ))}

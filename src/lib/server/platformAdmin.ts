@@ -12,6 +12,7 @@ import {
     randomLetters,
 } from './currentUser';
 import { isAdminEmail, isSafeDocId } from './guards';
+import { hashSecret, temporaryPassword } from './password';
 import { milkbasketHouseholds, runAfterResponse } from './milkbasketTrigger';
 import { REVOKED_SESSIONS } from './revokedSessions';
 import { ACTIVITY, AUTH_STATS, EVENTS, PLATFORM, VISITS, recordHouseEvent } from './tracking';
@@ -54,7 +55,7 @@ const ACCOUNT_FIELDS = [
     'email', 'displayName', 'phoneNumber', 'linkedUserId', 'createdAt',
     'accountStatus', 'accountStatusReason', 'authLockedUntil',
     'houseStatus', 'houseStatusReason', 'houseStatusChangedAt', 'houseStatusChangedBy',
-    'dietCategory', 'houseCode',
+    'dietCategory', 'houseCode', 'loginPhone', 'signupMethod',
 ];
 
 const AUDIT_RETENTION_DAYS = 365;
@@ -67,6 +68,8 @@ interface Account {
     email: string | null;
     name: string;
     phone: string | null;
+    /** Signed up with a phone number and password: the number they sign in with. */
+    loginPhone: string | null;
     householdId: string;
     createdAt: number | null;
     status: L.AccountStatus;
@@ -92,13 +95,15 @@ function toAccount(role: UserRole, uid: string, data: DocumentData): Account {
     const email = role === 'cook' && rawEmail?.endsWith('@cook.local') ? null : rawEmail;
     const phone = str(data.phoneNumber, 32);
     const placeholderPhone = process.env.NEXT_PUBLIC_HOUSE_OWNER_PHONE;
+    const loginPhone = role !== 'cook' && data.signupMethod === 'password' ? str(data.loginPhone, 32) : null;
     const name = str(data.displayName, 80)
-        ?? (role === 'cook' ? `Cook ••••${(phone ?? '').slice(-4)}` : email?.split('@')[0] ?? 'Unnamed');
+        ?? (role === 'cook' ? `Cook ••••${(phone ?? '').slice(-4)}` : email?.split('@')[0] ?? loginPhone ?? 'Unnamed');
     return {
         uid,
         role,
         email,
         name,
+        loginPhone,
         // Members default to the owner phone from the environment; that isn't theirs.
         phone: phone && !(role !== 'cook' && phone === placeholderPhone) ? phone : null,
         householdId: householdIdFor(role, uid, data.linkedUserId),
@@ -211,6 +216,7 @@ async function loadDirectory(admin: Admin, opts: { visitsSince?: number; tzOffse
             role: a.role,
             name: a.name,
             email: a.email,
+            loginPhone: a.loginPhone,
             householdId: a.householdId,
             houseName: houseNameFor(owner),
             createdAt: a.createdAt,
@@ -388,7 +394,7 @@ export async function getOverview(admin: Admin, rangeInput: unknown): Promise<Ov
             .filter(a => a.createdAt)
             .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
             .slice(0, 8)
-            .map(a => ({ uid: a.uid, role: a.role, name: a.name, email: a.email, householdId: a.householdId, houseName: dir.housesById.get(a.householdId)?.name ?? 'Unknown household', createdAt: a.createdAt as number })),
+            .map(a => ({ uid: a.uid, role: a.role, name: a.name, email: a.email, loginPhone: a.loginPhone, householdId: a.householdId, houseName: dir.housesById.get(a.householdId)?.name ?? 'Unknown household', createdAt: a.createdAt as number })),
         alerts,
         trend: {
             buckets: buckets.map(b => b.key),
@@ -776,6 +782,32 @@ export async function unlockUser(admin: Admin, uid: unknown): Promise<AdminResul
     const acc = toAccount(found.role, uid, found.data);
     await recordAdminAction(admin, 'user.unlock', { type: 'user', id: uid, label: acc.email ?? acc.name });
     return { ok: true, data: null };
+}
+
+/**
+ * Set a one-time password for an owner or member who signs in with a
+ * password and forgot it (household owners reset their own members). The
+ * password is returned once to pass on; only its hash is kept, and the
+ * reset is audited (never the password).
+ */
+export async function resetUserPassword(admin: Admin, uid: unknown): Promise<AdminResult<{ password: string }>> {
+    if (!isSafeDocId(uid)) return { ok: false, error: 'Unknown person.' };
+    const found = await findAccountDoc(uid);
+    if (!found) return { ok: false, error: 'Unknown person.' };
+    if (found.role === 'cook') return { ok: false, error: 'Cooks sign in with a PIN; their owner sets it.' };
+    if (!found.data.passwordHash && !found.data.password) return { ok: false, error: 'This person signs in with Google, so there is no password to reset.' };
+    const password = temporaryPassword();
+    await found.ref.update({
+        passwordHash: await hashSecret(password),
+        password: FieldValue.delete(),
+        authFailures: FieldValue.delete(),
+        authLockedUntil: FieldValue.delete(),
+        passwordResetAt: Date.now(),
+        passwordResetBy: admin.email ?? admin.uid,
+    });
+    const acc = toAccount(found.role, uid, found.data);
+    await recordAdminAction(admin, 'user.password_reset', { type: 'user', id: uid, label: acc.email ?? acc.loginPhone ?? acc.name });
+    return { ok: true, data: { password } };
 }
 
 // ─── Sessions & analytics ───────────────────────────────────────────────────

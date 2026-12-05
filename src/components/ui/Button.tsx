@@ -6,7 +6,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'ghost' | 'danger
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const base =
-    'inline-flex items-center justify-center gap-2 rounded-xl font-semibold whitespace-nowrap select-none ' +
+    'inline-flex items-center justify-center gap-2 rounded-xl font-semibold select-none ' +
     'transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:scale-[0.98] ' +
     'disabled:pointer-events-none disabled:opacity-50';
 
@@ -25,6 +25,13 @@ const sizes: Record<ButtonSize, string> = {
     lg: 'h-12 px-5 text-base',
 };
 
+/** The same sizes as a minimum, for a label that may take two lines (`wrap`). */
+const wrapSizes: Record<ButtonSize, string> = {
+    sm: 'min-h-9 px-3 py-1.5 text-sm',
+    md: 'min-h-11 px-4 py-2 text-[15px]',
+    lg: 'min-h-12 px-5 py-2.5 text-base',
+};
+
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     variant?: ButtonVariant;
     size?: ButtonSize;
@@ -33,10 +40,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     loadingText?: ReactNode;
     leadingIcon?: ReactNode;
     fullWidth?: boolean;
+    /** Let a long label wrap onto a second line (narrow phones, longer languages). */
+    wrap?: boolean;
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-    { variant = 'primary', size = 'md', loading = false, loadingText, leadingIcon, fullWidth, className, children, disabled, type = 'button', ...rest },
+    { variant = 'primary', size = 'md', loading = false, loadingText, leadingIcon, fullWidth, wrap = false, className, children, disabled, type = 'button', ...rest },
     ref,
 ) {
     return (
@@ -45,7 +54,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
             type={type}
             disabled={disabled || loading}
             aria-busy={loading || undefined}
-            className={cn(base, variants[variant], sizes[size], fullWidth && 'w-full', className)}
+            className={cn(base, variants[variant], wrap ? cn(wrapSizes[size], 'text-center leading-snug') : cn(sizes[size], 'whitespace-nowrap'), fullWidth && 'w-full', className)}
             {...rest}
         >
             {loading ? <Spinner size={16} /> : leadingIcon}

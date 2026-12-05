@@ -77,7 +77,7 @@ export default function OverviewTab({ onOpenHouse, onOpenUser }: { onOpenHouse: 
                                     <button type="button" onClick={() => onOpenUser(r.uid)} className="flex w-full items-center gap-3 rounded-lg px-1 py-2.5 text-left hover:bg-surface-muted">
                                         <div className="min-w-0 flex-1">
                                             <p className="truncate text-sm font-semibold text-ink">{r.name}</p>
-                                            <p className="truncate text-xs text-ink-muted">{r.email ?? 'Phone + PIN'} · {r.houseName}</p>
+                                            <p className="truncate text-xs text-ink-muted">{r.email ?? r.loginPhone ?? 'Phone + PIN'} · {r.houseName}</p>
                                         </div>
                                         <RoleBadge role={r.role} />
                                         <span className="w-20 shrink-0 text-right text-xs text-ink-muted" title={fmtDate(r.createdAt)}>{fmtRelative(r.createdAt)}</span>

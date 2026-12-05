@@ -3,17 +3,21 @@
 import {
     db, collection, query, where, getDocs, addDoc, getCountFromServer, doc, getDoc, writeBatch, serverTimestamp, setDoc, deleteDoc, updateDoc, deleteField, increment, Timestamp, type DocumentData, type QueryDocumentSnapshot,
 } from './server/db';
-import { User, UserRole } from '@/types/meal';
+import type { HouseholdMember, User, UserRole } from '@/types/meal';
 import { generate30DayPlan } from './ai';
 import { householdDaysFromPlan, type PlanDay } from './planDays';
 import { chefsOf, mergeDays } from './mealDays';
 import { resetHouseholdResponsibilities, clearMemberAssignments } from './server/household';
 import { verifyGoogleIdentityToken } from './server/idToken';
-import { dummyVerify, hashSecret, verifySecret } from './server/password';
+import { dummyVerify, hashSecret, temporaryPassword, verifySecret } from './server/password';
+import { claimData, claimsOf, isLoginClaimed, loginClaimRef, releaseLoginClaims } from './server/loginClaims';
+import { checkSignup, formatPhone, isAcceptablePassword, parseLoginId, type LoginId, type SignupField } from './loginId';
 import {
     clearPendingSignup,
     clearSessionCookies,
+    pendingLogin,
     readPendingSignup,
+    type PendingSignup,
     readSessionCookieWithToken,
     verifySessionToken,
     writePendingSignup,
@@ -48,9 +52,12 @@ const BLOCKED_MESSAGE = {
     house_suspended: 'This household has been suspended. Please contact the app admin.',
 } as const;
 
-/** The user as sent to the browser, with the display-only global admin flag. */
+/** A Google sign-in that found an account made with a phone number and password. */
+const PASSWORD_ACCOUNT_MESSAGE = 'This email belongs to an account that signs in with a phone number and password. Choose “Sign in with phone or email” instead.';
+
+/** The user as sent to the browser, with the display-only global admin flag and how they signed in. */
 function forClient(user: User, amr: AuthMethod): User {
-    return { ...user, appAdmin: isAdminIdentity(user, amr) };
+    return { ...user, appAdmin: isAdminIdentity(user, amr), signedInWith: amr };
 }
 
 const identityOf = (user: User) => ({ uid: user.uid, role: user.role, householdId: user.householdId });
@@ -94,6 +101,85 @@ async function findAccountByEmail(email: string): Promise<FoundAccount | null> {
     return null;
 }
 
+/** Find the owner or member who signs in with this phone number (password accounts only). */
+async function findAccountByLoginPhone(phone: string): Promise<FoundAccount | null> {
+    const byPhone = (collectionName: string) =>
+        getDocs(query(collection(db, collectionName), where('loginPhone', '==', phone)));
+    const [owners, members] = await Promise.all([byPhone(USERS_COLLECTION), byPhone(MEMBERS_COLLECTION)]);
+    if (!owners.empty) return { role: 'user', snap: owners.docs[0] };
+    if (!members.empty) return { role: 'member', snap: members.docs[0] };
+    return null;
+}
+
+/** The owner or member a "phone or email" sign-in names. Emails are also tried as typed (older accounts kept their case). */
+async function findAccountForLogin(id: LoginId, typed: string): Promise<FoundAccount | null> {
+    if (id.kind === 'phone') return findAccountByLoginPhone(id.value);
+    const found = await findAccountByEmail(id.value);
+    if (found || typed.trim() === id.value) return found;
+    return findAccountByEmail(typed.trim());
+}
+
+/** Which of a new password account's sign-in ids someone already uses, if any. */
+async function takenLoginId(phone: string, email: string | null): Promise<'phone_taken' | 'email_taken' | null> {
+    const [phoneClaimed, phoneAccount, emailClaimed, emailAccount] = await Promise.all([
+        isLoginClaimed('phone', phone),
+        findAccountByLoginPhone(phone),
+        email ? isLoginClaimed('email', email) : false,
+        email ? findAccountByEmail(email) : null,
+    ]);
+    if (phoneClaimed || phoneAccount) return 'phone_taken';
+    if (emailClaimed || emailAccount) return 'email_taken';
+    return null;
+}
+
+/** The account a pending sign-up already has: a double submit, or someone else got there first. */
+async function accountForPending(pending: PendingSignup): Promise<FoundAccount | null> {
+    if (pending.method === 'password') {
+        return (await findAccountByLoginPhone(pending.phone!)) ?? (pending.email ? await findAccountByEmail(pending.email) : null);
+    }
+    return findAccountByEmail(pending.email!);
+}
+
+/**
+ * May this pending sign-up simply sign in to the account it found? A Google
+ * sign-up never enters a password account. A password sign-up only enters
+ * the account it made itself (a double submit carries the same hash).
+ */
+function pendingOwns(pending: PendingSignup, data: DocumentData): boolean {
+    if (pending.method === 'password') return !!pending.passwordHash && data.passwordHash === pending.passwordHash;
+    return data.signupMethod !== 'password';
+}
+
+const authMethodOf = (pending: PendingSignup): AuthMethod => (pending.method === 'password' ? 'password' : 'google');
+
+/** Fields a new owner or member gets from how they signed up. */
+function signupFields(pending: PendingSignup): DocumentData {
+    if (pending.method !== 'password') {
+        return { email: pending.email, phoneNumber: process.env.NEXT_PUBLIC_HOUSE_OWNER_PHONE || '' };
+    }
+    return {
+        email: pending.email ?? null,
+        phoneNumber: pending.phone,
+        loginPhone: pending.phone,
+        passwordHash: pending.passwordHash,
+        signupMethod: 'password',
+    };
+}
+
+/**
+ * Save a new owner or member. A password account is written with its
+ * sign-in claims in one batch, which fails if another account took the
+ * phone or email meanwhile.
+ */
+async function createAccount(collectionName: string, role: UserRole, data: DocumentData): Promise<string> {
+    const ref = doc(collection(db, collectionName));
+    const batch = writeBatch(db);
+    batch.create(ref, data);
+    for (const { kind, value } of claimsOf(data)) batch.create(loginClaimRef(kind, value), claimData(ref.id, role, kind));
+    await batch.commit();
+    return ref.id;
+}
+
 /**
  * Issue a session for an existing account after a real sign-in, and return
  * the user (with its session token). Callers check accessBlockFor first.
@@ -130,12 +216,17 @@ export async function loginWithGoogle(idToken: string): Promise<GoogleLoginResul
 
         const account = await findAccountByEmail(identity.email);
         if (!account) {
-            await writePendingSignup({ email: identity.email, displayName: identity.name, photoURL: identity.picture });
+            await writePendingSignup({ method: 'google', email: identity.email, displayName: identity.name, photoURL: identity.picture });
             return { status: 'needs_onboarding', email: identity.email, displayName: identity.name, photoURL: identity.picture };
         }
 
         const { role, snap } = account;
         const data: DocumentData = { ...snap.data() };
+        // Someone who signed up with a phone number and password signs in with it.
+        if (data.signupMethod === 'password') {
+            await recordLoginFailure('google', 'password_account', { uid: snap.id, role, householdId: householdIdFor(role, snap.id, data.linkedUserId) });
+            return { status: 'error', error: PASSWORD_ACCOUNT_MESSAGE };
+        }
         const block = await accessBlockFor(role, snap.id, data);
         if (block) {
             await recordLoginFailure('google', 'suspended', { uid: snap.id, role, householdId: householdIdFor(role, snap.id, data.linkedUserId) });
@@ -158,31 +249,110 @@ export async function loginWithGoogle(idToken: string): Promise<GoogleLoginResul
 }
 
 /**
- * Create a new household for a new user (via Google Auth)
- * Optionally generates a 30-day meal plan based on the chosen category.
+ * Start a sign-up with a phone number and password (no Google account
+ * needed). Nothing is saved yet: like a Google sign-in for someone new, it
+ * leaves a short-lived signed cookie (the password only as a hash, sealed)
+ * and the person goes on to onboarding to create or join a household.
+ */
+export type PasswordSignupResult =
+    | { status: 'ok'; login: string; displayName: string }
+    | { status: 'error'; error: SignupField | 'phone_taken' | 'email_taken' | 'failed' };
+
+export async function startPasswordSignup(input: { name: string; phone: string; email?: string; password: string }): Promise<PasswordSignupResult> {
+    try {
+        const checked = checkSignup(input && typeof input === 'object' ? input : {});
+        if (!checked.ok) return { status: 'error', error: checked.field };
+        const { name, phone, email } = checked.details;
+        const taken = await takenLoginId(phone, email);
+        if (taken) return { status: 'error', error: taken };
+        await writePendingSignup({
+            method: 'password',
+            phone,
+            email: email ?? undefined,
+            displayName: name,
+            passwordHash: await hashSecret(input.password),
+        });
+        return { status: 'ok', login: phone, displayName: name };
+    } catch (error) {
+        console.error('Password sign-up error:', error);
+        return { status: 'error', error: 'failed' };
+    }
+}
+
+export type PasswordLoginResult =
+    | { status: 'ok'; user: User }
+    | { status: 'error'; error: 'invalid' | 'user_suspended' | 'house_suspended' | 'failed' };
+
+/**
+ * Sign in an owner or member with their phone number or email and password.
+ * A wrong id and a wrong password get the same answer; five wrong passwords
+ * lock the account for 15 minutes (checkCredential). Cooks use their PIN.
+ */
+export async function loginWithPassword(login: string, password: string): Promise<PasswordLoginResult> {
+    const invalid = { status: 'error', error: 'invalid' } as const;
+    try {
+        if (typeof password !== 'string' || !password || password.length > 1024 || typeof login !== 'string') return invalid;
+        const id = parseLoginId(login);
+        const account = id ? await findAccountForLogin(id, login) : null;
+        if (!account || account.role === 'cook') {
+            await dummyVerify(password);
+            await recordLoginFailure('password', 'unknown_account');
+            return invalid;
+        }
+        const { role, snap } = account;
+        const data = snap.data();
+        const who = { uid: snap.id, role, householdId: householdIdFor(role, snap.id, data.linkedUserId) };
+        const lockedUntil = toMillis(data.authLockedUntil);
+        if (!(await checkCredential(snap, password, 'password'))) {
+            await recordLoginFailure('password', lockedUntil && lockedUntil > Date.now() ? 'locked' : 'bad_credentials', who);
+            return invalid;
+        }
+        const block = await accessBlockFor(role, snap.id, data);
+        if (block) {
+            await recordLoginFailure('password', 'suspended', who);
+            return { status: 'error', error: block };
+        }
+        return { status: 'ok', user: await startSession(role, snap.id, { ...data }, 'password') };
+    } catch (error) {
+        console.error('Password login error:', error);
+        await recordLoginFailure('password', 'server_error');
+        return { status: 'error', error: 'failed' };
+    }
+}
+
+/**
+ * Create a new household for someone signing up (with Google, or a phone
+ * number and password). Optionally generates a 30-day meal plan based on
+ * the chosen category.
  *
- * The email, name and photo come from the verified pending sign-up set by
- * loginWithGoogle; the arguments are kept for compatibility, and a
- * different `email` is rejected.
+ * Who they are comes from the verified pending sign-up (loginWithGoogle or
+ * startPasswordSignup); the arguments are kept for compatibility, and an
+ * `email` that isn't the pending sign-in id is rejected.
  */
 export async function createNewHousehold(email: string, category?: string, displayName?: string, photoURL?: string): Promise<User | null> {
-    void displayName; void photoURL; // taken from the verified Google identity instead
+    void displayName; void photoURL; // taken from the verified sign-up instead
     try {
         const pending = await readPendingSignup();
         if (!pending) {
-            console.warn('[auth] createNewHousehold: no verified Google sign-in pending');
+            console.warn('[auth] createNewHousehold: no verified sign-up pending');
             return null;
         }
-        if (email && email.toLowerCase() !== pending.email.toLowerCase()) {
-            console.warn('[auth] createNewHousehold: email does not match the verified sign-in');
+        if (email && email.toLowerCase() !== pendingLogin(pending).toLowerCase()) {
+            console.warn('[auth] createNewHousehold: sign-in id does not match the pending sign-up');
             return null;
         }
+        const amr = authMethodOf(pending);
 
         // Already registered (double submit, or invited meanwhile) — just sign in.
-        const existing = await findAccountByEmail(pending.email);
+        const existing = await accountForPending(pending);
         if (existing) {
-            if (await accessBlockFor(existing.role, existing.snap.id, existing.snap.data())) return null;
-            return await startSession(existing.role, existing.snap.id, { ...existing.snap.data() }, 'google');
+            const data = existing.snap.data();
+            if (!pendingOwns(pending, data)) {
+                console.warn('[auth] createNewHousehold: the sign-in id belongs to another account');
+                return null;
+            }
+            if (await accessBlockFor(existing.role, existing.snap.id, data)) return null;
+            return await startSession(existing.role, existing.snap.id, { ...data }, amr);
         }
 
         const dietCategory = normalizeDietCategory(category);
@@ -190,18 +360,16 @@ export async function createNewHousehold(email: string, category?: string, displ
         const housePin = randomDigits(6);
 
         const newUserData = {
-            email: pending.email,
+            ...signupFields(pending),
             displayName: pending.displayName || null,
             photoURL: pending.photoURL || null,
             role: 'user',
-            phoneNumber: process.env.NEXT_PUBLIC_HOUSE_OWNER_PHONE || '',
             createdAt: new Date(),
             houseCode,
             housePin,
             dietCategory,
         };
-        const docRef = await addDoc(collection(db, USERS_COLLECTION), newUserData);
-        const householdId = docRef.id;
+        const householdId = await createAccount(USERS_COLLECTION, 'user', newUserData);
 
         // If a category was provided, generate 30 days of meals
         if (dietCategory) {
@@ -250,11 +418,11 @@ export async function createNewHousehold(email: string, category?: string, displ
         }
 
         const user = buildUser('user', householdId, newUserData);
-        const sessionToken = await writeSessionCookie(user, 'google');
+        const sessionToken = await writeSessionCookie(user, amr);
         await clearPendingSignup();
         await recordHouseEvent('house_created', identityOf(user));
-        await recordLogin(identityOf(user), 'google');
-        return forClient({ ...user, sessionToken }, 'google');
+        await recordLogin(identityOf(user), amr);
+        return forClient({ ...user, sessionToken }, amr);
     } catch (error) {
         console.error('Create new household error:', error);
         return null;
@@ -262,22 +430,28 @@ export async function createNewHousehold(email: string, category?: string, displ
 }
 
 /**
- * Join an existing household as a member (via Google Auth). Like
- * createNewHousehold, the identity comes from the verified pending sign-up.
+ * Join an existing household as a member (with Google, or a phone number and
+ * password). Like createNewHousehold, the identity comes from the verified
+ * pending sign-up.
  */
 export async function joinHousehold(email: string, houseCode: string, housePin: string, displayName?: string, photoURL?: string): Promise<{ success: boolean; user?: User; error?: string }> {
-    void displayName; void photoURL; // taken from the verified Google identity instead
+    void displayName; void photoURL; // taken from the verified sign-up instead
     try {
         const pending = await readPendingSignup();
-        if (!pending || (email && email.toLowerCase() !== pending.email.toLowerCase())) {
+        if (!pending || (email && email.toLowerCase() !== pendingLogin(pending).toLowerCase())) {
             return { success: false, error: 'Your sign-in has expired. Please sign in with Google again.' };
         }
+        const amr = authMethodOf(pending);
 
-        const existing = await findAccountByEmail(pending.email);
+        const existing = await accountForPending(pending);
         if (existing) {
-            const block = await accessBlockFor(existing.role, existing.snap.id, existing.snap.data());
+            const data = existing.snap.data();
+            if (!pendingOwns(pending, data)) {
+                return { success: false, error: pending.method === 'password' ? 'This phone number or email already has an account. Sign in with it instead.' : PASSWORD_ACCOUNT_MESSAGE };
+            }
+            const block = await accessBlockFor(existing.role, existing.snap.id, data);
             if (block) return { success: false, error: BLOCKED_MESSAGE[block] };
-            const user = await startSession(existing.role, existing.snap.id, { ...existing.snap.data() }, 'google');
+            const user = await startSession(existing.role, existing.snap.id, { ...data }, amr);
             return { success: true, user };
         }
 
@@ -304,16 +478,15 @@ export async function joinHousehold(email: string, houseCode: string, housePin: 
 
         // Create the new member
         const newMemberData = {
-            email: pending.email,
+            ...signupFields(pending),
             displayName: pending.displayName || null,
             photoURL: pending.photoURL || null,
             role: 'member',
-            phoneNumber: process.env.NEXT_PUBLIC_HOUSE_OWNER_PHONE || '',
             createdAt: new Date(),
             linkedUserId: ownerId,
         };
 
-        const docRef = await addDoc(collection(db, MEMBERS_COLLECTION), newMemberData);
+        const memberId = await createAccount(MEMBERS_COLLECTION, 'member', newMemberData);
 
         try {
             await resetHouseholdResponsibilities(ownerId);
@@ -321,13 +494,13 @@ export async function joinHousehold(email: string, houseCode: string, housePin: 
             console.error('Failed to redistribute responsibilities after joinHousehold:', redistErr);
         }
 
-        const user = buildUser('member', docRef.id, newMemberData);
-        const sessionToken = await writeSessionCookie(user, 'google');
+        const user = buildUser('member', memberId, newMemberData);
+        const sessionToken = await writeSessionCookie(user, amr);
         await clearPendingSignup();
         await recordHouseEvent('house_joined', identityOf(user));
-        await recordLogin(identityOf(user), 'google');
+        await recordLogin(identityOf(user), amr);
 
-        return { success: true, user: forClient({ ...user, sessionToken }, 'google') };
+        return { success: true, user: forClient({ ...user, sessionToken }, amr) };
     } catch (error) {
         console.error('Join household error:', error);
         return { success: false, error: 'An error occurred while joining.' };
@@ -685,23 +858,26 @@ export async function getMemberCount(): Promise<number> {
     }
 }
 
-/** Name shown for a household member: their display name, else the email's local part. */
+/** Name shown for a household member: their display name, else the email's local part, else their sign-in phone. */
 function displayLabel(data: DocumentData): string {
     const name = typeof data.displayName === 'string' ? data.displayName.trim() : '';
-    return name || String(data.email ?? '').split('@')[0];
+    return name || String(data.email ?? '').split('@')[0] || (typeof data.loginPhone === 'string' ? formatPhone(data.loginPhone) : '');
 }
+
+/** Signs in with a password (so an owner can reset it), as opposed to Google or a PIN. */
+const hasPassword = (data: DocumentData) => !!(data.passwordHash || data.password);
 
 /**
  * Get all household members (Users + Members + Cooks)
  * Returns a list of potential assignees for responsibility
  */
-export async function getAllHouseholdMembers(): Promise<{ uid: string; email: string; role: string; label: string; phoneNumber?: string }[]> {
+export async function getAllHouseholdMembers(): Promise<HouseholdMember[]> {
     try {
         const currentUser = await getCurrentUser();
         if (!currentUser) return [];
 
         const householdId = currentUser.householdId || getHouseholdId(currentUser.role, currentUser.uid, currentUser.linkedUserId);
-        const members: { uid: string; email: string; role: string; label: string; phoneNumber?: string }[] = [];
+        const members: HouseholdMember[] = [];
 
         // Owner doc and linked members/cooks are independent reads — fetch them
         // in one parallel round trip.
@@ -718,7 +894,7 @@ export async function getAllHouseholdMembers(): Promise<{ uid: string; email: st
             const data = ownerDocSnap.data();
             members.push({
                 uid: ownerDocSnap.id,
-                email: data.email,
+                email: data.email ?? '',
                 role: 'user',
                 label: displayLabel(data),
                 phoneNumber: data.phoneNumber
@@ -729,13 +905,14 @@ export async function getAllHouseholdMembers(): Promise<{ uid: string; email: st
         const addLinked = (snapshot: typeof memberSnap, role: string) => {
             snapshot.forEach((docSnap) => {
                 const data = docSnap.data();
-                if (data.email) {
+                if (data.email || data.loginPhone) {
                     members.push({
                         uid: docSnap.id,
-                        email: data.email,
+                        email: data.email ?? '',
                         role: role,
                         label: displayLabel(data),
-                        phoneNumber: data.phoneNumber
+                        phoneNumber: data.phoneNumber,
+                        ...(role === 'member' && hasPassword(data) ? { passwordLogin: true } : {}),
                     });
                 }
             });
@@ -778,6 +955,8 @@ export async function removeHouseholdMember(
         }
 
         await deleteDoc(memberRef);
+        // Their phone number (and email) can sign up again.
+        await releaseLoginClaims(memberUid, memberSnap.data());
         await clearMemberAssignments(currentUser.uid, memberUid);
         await recordHouseEvent('member_removed', { uid: memberUid, role: memberRole, householdId: currentUser.uid }, actorFromUser(currentUser));
 
@@ -785,6 +964,58 @@ export async function removeHouseholdMember(
     } catch (error) {
         console.error('Error removing household member:', error);
         return { success: false, error: 'Failed to remove member.' };
+    }
+}
+
+/**
+ * The owner sets a new password for a member who forgot theirs. Returns a
+ * one-time password to pass on; it is shown once and only its hash is kept.
+ * The member can change it on their profile.
+ */
+export async function resetMemberPassword(memberUid: string): Promise<{ success: true; password: string } | { success: false; error: string }> {
+    try {
+        const access = await authorizeHousehold('resetMemberPassword', undefined, ['user']);
+        if (!access) return { success: false, error: 'Only the household owner can reset passwords.' };
+        if (!isSafeDocId(memberUid)) return { success: false, error: 'Member not found.' };
+        const memberRef = doc(db, MEMBERS_COLLECTION, memberUid);
+        const memberSnap = await getDoc(memberRef);
+        if (!memberSnap.exists() || memberSnap.data().linkedUserId !== access.householdId) {
+            return { success: false, error: 'Member not found.' };
+        }
+        if (!hasPassword(memberSnap.data())) {
+            return { success: false, error: 'This person signs in with Google, so there is no password to reset.' };
+        }
+        const password = temporaryPassword();
+        await updateDoc(memberRef, {
+            passwordHash: await hashSecret(password),
+            password: deleteField(),
+            authFailures: deleteField(),
+            authLockedUntil: deleteField(),
+            passwordResetAt: new Date(),
+            passwordResetBy: access.actor.uid,
+        });
+        return { success: true, password };
+    } catch (error) {
+        console.error('Error resetting member password:', error);
+        return { success: false, error: 'Could not reset the password. Please try again.' };
+    }
+}
+
+/** Change your own password (owners and members who sign in with one). */
+export async function changeMyPassword(current: string, next: string): Promise<{ success: true } | { success: false; error: 'wrong' | 'weak' | 'failed' }> {
+    try {
+        const user = await getCurrentUser();
+        if (!user || user.role === 'cook') return { success: false, error: 'failed' };
+        if (!isAcceptablePassword(next)) return { success: false, error: 'weak' };
+        if (typeof current !== 'string' || !current || current.length > 1024) return { success: false, error: 'wrong' };
+        const snap = await getDoc(doc(db, collectionForRole(user.role), user.uid));
+        if (!snap.exists() || !hasPassword(snap.data())) return { success: false, error: 'failed' };
+        if (!(await checkCredential(snap, current, 'password'))) return { success: false, error: 'wrong' };
+        await updateDoc(snap.ref, { passwordHash: await hashSecret(next), password: deleteField(), passwordChangedAt: new Date() });
+        return { success: true };
+    } catch (error) {
+        console.error('Error changing password:', error);
+        return { success: false, error: 'failed' };
     }
 }
 

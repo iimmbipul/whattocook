@@ -19,6 +19,7 @@ import { CopyValue } from '@/components/ui/CopyValue';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import MyRatings from '@/components/ratings/MyRatings';
 import RatingPrivacySetting from '@/components/ratings/RatingPrivacySetting';
+import ChangePassword from '@/components/profile/ChangePassword';
 import { cn } from '@/lib/cn';
 
 const DIET_CATEGORIES = [
@@ -568,6 +569,9 @@ export default function ProfilePage() {
 
                 {/* Rating privacy */}
                 {isOwner && <RatingPrivacySetting uid={user.uid} />}
+
+                {/* Password, for people who sign in with one */}
+                {user.signedInWith === 'password' && <ChangePassword />}
             </div>
         </AppShell>
     );

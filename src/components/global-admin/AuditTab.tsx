@@ -17,6 +17,7 @@ const ACTIONS: Record<string, { label: string; tone: 'neutral' | 'warning' | 'da
     'user.suspend': { label: 'Suspended person', tone: 'danger' },
     'user.reactivate': { label: 'Reactivated person', tone: 'success' },
     'user.unlock': { label: 'Unlocked account', tone: 'accent' },
+    'user.password_reset': { label: 'Reset password', tone: 'warning' },
     'user.view': { label: 'Viewed personal details', tone: 'neutral' },
     'users.export': { label: 'Exported people (CSV)', tone: 'warning' },
     'settings.engagement': { label: 'Changed engagement thresholds', tone: 'accent' },

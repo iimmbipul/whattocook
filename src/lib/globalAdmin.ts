@@ -92,6 +92,10 @@ export async function unlockUser(uid: string): Promise<AdminResult<null>> {
     return runResult('globalAdmin.unlockUser', admin => P.unlockUser(admin, uid));
 }
 
+export async function resetUserPassword(uid: string): Promise<AdminResult<{ password: string }>> {
+    return runResult('globalAdmin.resetUserPassword', admin => P.resetUserPassword(admin, uid));
+}
+
 export async function exportUsersCsv(filters: UserFilters): Promise<AdminResult<{ filename: string; csv: string; count: number }>> {
     return runResult('globalAdmin.exportUsersCsv', admin => P.exportUsersCsv(admin, filters && typeof filters === 'object' ? filters : {}));
 }

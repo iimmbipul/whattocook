@@ -22,6 +22,7 @@ export type AuditAction =
     | 'user.suspend'
     | 'user.reactivate'
     | 'user.unlock'
+    | 'user.password_reset'
     | 'user.view'
     | 'users.export'
     | 'settings.engagement'

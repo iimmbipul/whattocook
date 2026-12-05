@@ -51,6 +51,8 @@ export interface UserSummary {
     role: UserRole;
     name: string;
     email: string | null;
+    /** Signed up with a phone number and password: the number they sign in with. */
+    loginPhone: string | null;
     householdId: string;
     houseName: string;
     createdAt: number | null;
@@ -140,7 +142,7 @@ export interface Overview {
         needsMapping: number;
         byHouse: Array<{ houseId: string; houseName: string; approvals: number; needsMapping: number }>;
     };
-    recentRegistrations: Array<{ uid: string; role: UserRole; name: string; email: string | null; householdId: string; houseName: string; createdAt: number }>;
+    recentRegistrations: Array<{ uid: string; role: UserRole; name: string; email: string | null; loginPhone: string | null; householdId: string; houseName: string; createdAt: number }>;
     alerts: Alert[];
     trend: Series & { registrations: number[]; activeUsers: number[]; sessions: number[] };
 }

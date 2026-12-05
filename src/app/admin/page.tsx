@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CalendarDays, ShieldCheck, UserPlus } from 'lucide-react';
 import { createUser, getAllHouseholdMembers } from '@/lib/auth';
-import { UserRole } from '@/types/meal';
+import type { HouseholdMember, UserRole } from '@/types/meal';
 import BulkResponsibilityManager from '@/components/BulkResponsibilityManager';
 import GroceryAdmin from '@/components/grocery/GroceryAdmin';
 import MilkbasketAdmin from '@/components/milkbasket/MilkbasketAdmin';
+import MemberPasswords from '@/components/admin/MemberPasswords';
 import MultiDatePicker from '@/components/MultiDatePicker';
 import { isSameDay } from 'date-fns';
 import { useLocale } from '@/context/LocaleContext';
@@ -41,7 +42,7 @@ export default function AdminPage() {
     const [success, setSuccess] = useState('');
 
     const [selectedDates, setSelectedDates] = useState<Date[]>([new Date()]);
-    const [members, setMembers] = useState<{ uid: string; email: string; role: string; label: string }[]>([]);
+    const [members, setMembers] = useState<HouseholdMember[]>([]);
 
     // Only the owner ('user' role) manages the household. The server layout and
     // every server action enforce this; this just avoids rendering for others.
@@ -155,6 +156,9 @@ export default function AdminPage() {
                         </div>
                     </form>
                 </Section>
+
+                {/* Members who forgot their password */}
+                <MemberPasswords members={members} />
 
                 {/* Assign duties */}
                 <Section icon={<CalendarDays size={18} />} title={t('admin.assignTitle')} description={t('admin.assignDesc')}>

@@ -96,7 +96,7 @@ export default function UsersTab({ onOpenUser, refreshKey, initialHouseId }: { o
                                     >
                                         <span className="min-w-0">
                                             <span className="block truncate text-sm font-semibold text-ink">{u.name}</span>
-                                            <span className="block truncate text-xs text-ink-muted">{u.email ?? 'Phone + PIN'} · joined {fmtDate(u.createdAt)}</span>
+                                            <span className="block truncate text-xs text-ink-muted">{u.email ?? u.loginPhone ?? 'Phone + PIN'} · joined {fmtDate(u.createdAt)}</span>
                                         </span>
                                         <span className="text-right lg:hidden"><StatusBadge status={u.status} houseStatus={u.houseStatus} lockedUntil={u.lockedUntil} /></span>
                                         <span className="truncate text-xs text-ink-muted lg:text-[13px] lg:text-ink">{u.houseName}</span>
