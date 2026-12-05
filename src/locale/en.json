@@ -456,6 +456,8 @@
         },
         "check": {
             "title": "Stock check",
+            "prompt": "{{count}} to check in your kitchen",
+            "start": "Start check",
             "progress": "{{done}} of {{total}} checked",
             "allDone": "All checked for today. Thank you!",
             "failed": "Couldn’t save {{name}}. Please try again."
