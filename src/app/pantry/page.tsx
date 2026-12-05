@@ -15,7 +15,7 @@ import LevelPicker, { JarIcon } from '@/components/grocery/LevelPicker';
 import StockCheckCard from '@/components/grocery/StockCheckCard';
 import { useGroceryView } from '@/components/grocery/useGroceryView';
 import { markGroceriesRestocked, reportGroceryLevel, setGroceryTracking } from '@/lib/grocery/actions';
-import { groceryDayLabel, itemName, refreshGroceryView } from '@/lib/grocery/client';
+import { groceryDayLabel, itemName, newOpId, refreshGroceryView } from '@/lib/grocery/client';
 import { CATEGORIES } from '@/lib/grocery/catalog';
 import type { StockLevel } from '@/lib/grocery/logic';
 import type { GroceryRow } from '@/lib/grocery/types';
@@ -49,11 +49,20 @@ export default function PantryPage() {
         setBusy(null);
     };
 
-    const update = (row: GroceryRow, level: StockLevel) =>
-        run(row.itemId, () => reportGroceryLevel(row.itemId, level), t('grocery.check.failed', { name: itemName(row, locale) }));
+    // Sent with the level time shown, so an answer made from an old screen
+    // can't overwrite a newer one; the newer level is then shown instead.
+    const update = async (row: GroceryRow, level: StockLevel) => {
+        const name = itemName(row, locale);
+        setBusy(row.itemId);
+        setError('');
+        const result = await reportGroceryLevel(row.itemId, level, { opId: newOpId(), levelAtMs: row.levelAtMs }).catch(() => null);
+        if (!result?.ok) setError(t(result?.error === 'changed' ? 'grocery.changed' : 'grocery.check.failed', { name }));
+        await refresh();
+        setBusy(null);
+    };
 
     const markArrived = () =>
-        run('arrived', () => markGroceriesRestocked([...selected]), t('grocery.pantry.arrivedFailed')).then(() => {
+        run('arrived', () => markGroceriesRestocked([...selected], { opId: newOpId() }), t('grocery.pantry.arrivedFailed')).then(() => {
             setSelected(new Set());
             setArrivedMode(false);
         });

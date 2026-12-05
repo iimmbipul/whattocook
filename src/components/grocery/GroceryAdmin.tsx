@@ -19,6 +19,7 @@ import {
 } from '@/lib/grocery/actions';
 import { groceryDayLabel, itemName, loadGroceryAdminView } from '@/lib/grocery/client';
 import { CATEGORIES, type Category } from '@/lib/grocery/catalog';
+import { MEAL_SLOT_ORDER, cleanMealTimes, type MealSlot } from '@/lib/grocery/logic';
 import type { CatalogRow, GroceryAdminView } from '@/lib/grocery/types';
 import { JarIcon } from './LevelPicker';
 
@@ -66,7 +67,14 @@ function GrocerySettings({ view, onChanged }: { view: GroceryAdminView; onChange
     const [busy, setBusy] = useState<string | null>(null);
     const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+    // Meal times must run breakfast < lunch < dinner, or the server would fall back to the defaults.
+    const times = settings.mealTimes;
+    const timesOk = JSON.stringify(cleanMealTimes(times)) === JSON.stringify(times);
+    const setTime = (slot: MealSlot, value: string) =>
+        setSettings(s => ({ ...s, mealTimes: { ...s.mealTimes, [slot]: value } }));
+
     const saveSettings = async () => {
+        if (!timesOk) return;
         setSavingSettings(true);
         const result = await saveGrocerySettings(settings).catch(() => ({ ok: false }));
         setMessage({ ok: result.ok, text: t(result.ok ? 'grocery.admin.saved' : 'grocery.admin.failed') });
@@ -107,8 +115,20 @@ function GrocerySettings({ view, onChanged }: { view: GroceryAdminView; onChange
                     </Select>
                 </Field>
             </div>
+            <fieldset className="mt-4">
+                <legend className="text-sm font-semibold text-ink">{t('grocery.admin.mealTimes')}</legend>
+                <p className="mb-2 text-xs text-ink-muted">{t('grocery.admin.mealTimesHelp')}</p>
+                <div className="grid grid-cols-3 gap-3">
+                    {MEAL_SLOT_ORDER.map(slot => (
+                        <Field key={slot} label={t(`mealCard.${slot}`)}>
+                            <TextInput type="time" value={times[slot]} onChange={e => setTime(slot, e.target.value)} />
+                        </Field>
+                    ))}
+                </div>
+                {!timesOk && <p role="alert" className="mt-2 text-xs font-medium text-danger">{t('grocery.admin.mealTimesInvalid')}</p>}
+            </fieldset>
             <div className="mt-3 flex justify-end">
-                <Button variant="secondary" onClick={saveSettings} loading={savingSettings}>{t('common.save')}</Button>
+                <Button variant="secondary" onClick={saveSettings} loading={savingSettings} disabled={!timesOk}>{t('common.save')}</Button>
             </div>
 
             {message && <Alert tone={message.ok ? 'success' : 'error'} className="mt-3">{message.text}</Alert>}

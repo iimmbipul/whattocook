@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
-import type { DocumentData } from 'firebase-admin/firestore';
+import { FieldValue, type DocumentData } from 'firebase-admin/firestore';
 import type { User } from '@/types/meal';
 import { adminFirestore } from './firebaseAdmin';
 import { COOKS_COLLECTION } from './currentUser';
@@ -14,7 +14,7 @@ import { generationProviderOptions, hasAnyAiProvider, runWithFallback } from '..
 import { mealNameKey } from '../mealPhoto';
 import { localTime } from '../ratings/logic';
 import { createNotification } from '../notifications';
-import { CATEGORIES, DEFAULT_CATALOG, isCategory, itemTerms, type CatalogItem, type Category } from '../grocery/catalog';
+import { CATEGORIES, DEFAULT_CATALOG, defaultTracking, isCategory, itemTerms, type CatalogItem, type Category } from '../grocery/catalog';
 import * as G from '../grocery/logic';
 import type {
     CatalogRow,
@@ -24,6 +24,9 @@ import type {
     GroceryRow,
     GroceryView,
     IntervalChangeInfo,
+    MealItems,
+    MealNeedRow,
+    Urgent,
     MarkedItem,
     NoteItem,
 } from '../grocery/types';
@@ -64,6 +67,8 @@ const OUT_OF_STOCK_MERGE_MS = 30 * 60 * 1000;
 const MAX_NAME = 40;
 
 class GroceryNotFound extends Error {}
+/** The item's level changed after the screen showed it. */
+class GroceryChanged extends Error {}
 
 /* ─── Catalogue ──────────────────────────────────────────────────────── */
 
@@ -94,6 +99,7 @@ function readCatalogItem(id: string, data: DocumentData): CatalogItem | null {
         aliases: Array.isArray(data.aliases)
             ? data.aliases.map((a: unknown) => cleanText(a, MAX_NAME)).filter(Boolean).slice(0, 20)
             : [],
+        tracking: data.tracking === 'meals' || data.tracking === 'level' ? data.tracking : defaultTracking(id),
     };
 }
 
@@ -131,12 +137,25 @@ interface PantryRecord {
     reportedByRole: GroceryRow['reportedByRole'];
     lastChange: IntervalChangeInfo | null;
     virtual: boolean;
+    /** Staple or meal item. Not saved: it follows the catalogue (`trackingOf`). */
+    tracking: G.Tracking;
+    /** The cook needs it bought for a meal; cleared when bought or reported Full or Half. */
+    urgent: Urgent | null;
 }
 
 type Role = NonNullable<GroceryRow['reportedByRole']>;
 const isRole = (v: unknown): v is Role => v === 'user' || v === 'member' || v === 'cook';
 
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+const isSlot = (v: unknown): v is G.MealSlot => v === 'breakfast' || v === 'lunch' || v === 'dinner';
+
+function readUrgent(value: unknown): Urgent | null {
+    if (!value || typeof value !== 'object') return null;
+    const u = value as Record<string, unknown>;
+    if (!isDate(u.date) || !isSlot(u.slot) || typeof u.atMs !== 'number') return null;
+    return { date: u.date, slot: u.slot, dish: cleanText(u.dish, 120), byName: cleanText(u.byName, 80) || null, atMs: u.atMs };
+}
 
 function readPantry(id: string, data: DocumentData, today: string): PantryRecord {
     const level: G.ItemLevel = G.isStockLevel(data.level) ? data.level : 'unknown';
@@ -165,6 +184,8 @@ function readPantry(id: string, data: DocumentData, today: string): PantryRecord
             ? { from: change.from, to: change.to, observedDays: Number(change.observedDays) || 0, date: change.date }
             : null,
         virtual: false,
+        tracking: data.tracking === 'meals' || data.tracking === 'level' ? data.tracking : defaultTracking(id),
+        urgent: readUrgent(data.urgent),
     };
 }
 
@@ -182,6 +203,8 @@ function recordFromCatalog(item: CatalogItem, today: string): PantryRecord {
         reportedByRole: null,
         lastChange: null,
         virtual: true,
+        tracking: item.tracking,
+        urgent: null,
     };
 }
 
@@ -204,6 +227,7 @@ function toDoc(rec: PantryRecord, nowMs: number): DocumentData {
         reportedByName: rec.reportedByName,
         reportedByRole: rec.reportedByRole,
         lastChange: rec.lastChange,
+        urgent: rec.urgent,
         updatedAtMs: nowMs,
     };
 }
@@ -227,7 +251,47 @@ function toRow(rec: PantryRecord, needed?: { date: string; dishes: string[] }): 
         lastCheckedDate: rec.state.lastCheckedDate,
         active: rec.active,
         virtual: rec.virtual,
+        tracking: rec.tracking,
+        urgent: rec.urgent,
     };
+}
+
+/** An admin's catalogue setting wins over what the pantry record knows. */
+function trackingOf(rec: PantryRecord, catalog: LoadedCatalog): G.Tracking {
+    return catalog.items.get(rec.id)?.tracking ?? rec.tracking;
+}
+
+/** When a level was last reported or bought, as a household-local moment. */
+function reportedAt(rec: PantryRecord): string | null {
+    if (rec.levelAtMs === null) return null;
+    const t = localTime(new Date(rec.levelAtMs));
+    return G.momentOf(t.date, t.minutes);
+}
+
+/** Operation ids from the screen: one per tap, so a retried tap is saved once. */
+const isOpId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v);
+
+interface ReportOptions {
+    opId?: string;
+    /** The level's time the screen showed; a report is refused if it changed since (Empty is always saved). */
+    expectedLevelAtMs?: number | null;
+}
+
+/** Optional extras sent with a report; undefined if they're malformed. */
+function readReportOptions(raw: unknown): ReportOptions | undefined {
+    if (raw === undefined || raw === null) return {};
+    if (typeof raw !== 'object') return undefined;
+    const o = raw as Record<string, unknown>;
+    const out: ReportOptions = {};
+    if (o.opId !== undefined) {
+        if (!isOpId(o.opId)) return undefined;
+        out.opId = o.opId;
+    }
+    if (o.levelAtMs !== undefined) {
+        if (o.levelAtMs !== null && (typeof o.levelAtMs !== 'number' || !Number.isFinite(o.levelAtMs))) return undefined;
+        out.expectedLevelAtMs = o.levelAtMs as number | null;
+    }
+    return out;
 }
 
 const categoryOrder = (c: Category) => CATEGORIES.indexOf(c);
@@ -346,37 +410,55 @@ async function itemsForDishes(fs: Fs, dishes: Dish[], catalog: LoadedCatalog): P
     return result;
 }
 
-async function neededItems(
-    fs: Fs,
-    hid: string,
-    today: string,
-    days: number,
-    catalog: LoadedCatalog,
-): Promise<Map<string, { date: string; dishes: string[] }>> {
-    const dates = Array.from({ length: days }, (_, i) => G.addDays(today, i));
+interface MenuNeeds {
+    /** Every planned use of each item, from yesterday through the look-ahead. */
+    uses: Map<string, G.MealUse[]>;
+    /** Today's planned meals and the items each one needs. */
+    today: { slot: G.MealSlot; dish: string; itemIds: string[] }[];
+}
+
+/**
+ * What the menu needs, meal by meal. Yesterday is included so a meal that
+ * already used an item (paneer at last night's dinner) can make the item
+ * unsure again; the look-ahead starts today.
+ */
+async function menuNeeds(fs: Fs, hid: string, today: string, days: number, catalog: LoadedCatalog): Promise<MenuNeeds> {
+    const dates = Array.from({ length: days + 1 }, (_, i) => G.addDays(today, i - 1));
     const meals = await findMeals(fs, hid, dates);
     const perDate = dates.map(date => {
         const meal = meals.get(date);
-        const dishes: Dish[] = (meal ? [meal.breakfast, meal.lunch, meal.dinner] : [])
-            .filter(item => item && typeof item.item_name === 'string' && item.item_name.trim() && item.item_name !== 'Not Set')
-            .map(item => ({ name: item.item_name.trim(), ingredients: Array.isArray(item.ingredients) ? item.ingredients : [] }));
+        const dishes = G.MEAL_SLOT_ORDER.flatMap(slot => {
+            const item = meal?.[slot];
+            if (!item || typeof item.item_name !== 'string' || !item.item_name.trim() || item.item_name === 'Not Set') return [];
+            return [{ slot, name: item.item_name.trim(), ingredients: Array.isArray(item.ingredients) ? item.ingredients : [] }];
+        });
         return { date, dishes };
     });
     const unique = new Map<string, Dish>();
     perDate.forEach(d => d.dishes.forEach(dish => unique.set(dish.name, dish)));
     const byDish = await itemsForDishes(fs, [...unique.values()], catalog);
 
-    const needed = new Map<string, { date: string; dishes: string[] }>();
+    const uses = new Map<string, G.MealUse[]>();
     for (const { date, dishes } of perDate) {
         for (const dish of dishes) {
             for (const id of byDish.get(dish.name) ?? []) {
-                const entry = needed.get(id);
-                if (!entry) needed.set(id, { date, dishes: [dish.name] });
-                else if (entry.date === date && !entry.dishes.includes(dish.name) && entry.dishes.length < 3) entry.dishes.push(dish.name);
+                const list = uses.get(id) ?? [];
+                list.push({ date, slot: dish.slot, dish: dish.name });
+                uses.set(id, list);
             }
         }
     }
-    return needed;
+    const todays = perDate.find(d => d.date === today)?.dishes ?? [];
+    return { uses, today: todays.map(d => ({ slot: d.slot, dish: d.name, itemIds: byDish.get(d.name) ?? [] })) };
+}
+
+/** The first date from today that needs the item, and up to 3 dishes that day (for "Needed today: …"). */
+function firstNeed(uses: G.MealUse[] | undefined, today: string): { date: string; dishes: string[] } | undefined {
+    const coming = (uses ?? []).filter(u => u.date >= today);
+    if (coming.length === 0) return undefined;
+    const date = coming.reduce((min, u) => (u.date < min ? u.date : min), coming[0].date);
+    const dishes = [...new Set(coming.filter(u => u.date === date).map(u => u.dish))].slice(0, 3);
+    return { date, dishes };
 }
 
 /* ─── Views ──────────────────────────────────────────────────────────── */
@@ -391,7 +473,9 @@ const byCategoryThenName = (a: GroceryRow, b: GroceryRow) =>
 
 /** Everything the grocery screens need, shaped by who is asking. */
 export async function getGroceryView(user: User, now: Date = new Date()): Promise<GroceryView> {
-    const today = localTime(now).date;
+    const local = localTime(now);
+    const today = local.date;
+    const nowAt = G.momentOf(today, local.minutes);
     const fs = adminFirestore();
     const hid = user.householdId;
     const [settings, catalog, pantrySnap, canCheck] = await Promise.all([
@@ -400,18 +484,29 @@ export async function getGroceryView(user: User, now: Date = new Date()): Promis
         fs.collection(pantryPath(hid)).get(),
         canCheckStock(fs, user),
     ]);
-    const needed = await neededItems(fs, hid, today, settings.lookAheadDays, catalog).catch(err => {
+    const times = settings.mealTimes;
+    const menu = await menuNeeds(fs, hid, today, settings.lookAheadDays, catalog).catch(err => {
         console.error('[grocery] menu look-ahead failed:', err);
-        return new Map<string, { date: string; dishes: string[] }>();
+        return { uses: new Map<string, G.MealUse[]>(), today: [] } as MenuNeeds;
     });
+    const usesOf = (id: string) => menu.uses.get(id) ?? [];
+    const needed = new Map<string, { date: string; dishes: string[] }>();
+    for (const id of menu.uses.keys()) {
+        const first = firstNeed(menu.uses.get(id), today);
+        if (first) needed.set(id, first);
+    }
 
     const records = new Map(pantrySnap.docs.map(d => [d.id, readPantry(d.id, d.data(), today)]));
-    for (const id of needed.keys()) {
+    for (const id of menu.uses.keys()) {
         const item = catalog.items.get(id);
         if (!records.has(id) && item) records.set(id, recordFromCatalog(item, today));
     }
+    const kindOf = (r: PantryRecord) => trackingOf(r, catalog);
+    const rowOf = (r: PantryRecord) => ({ ...toRow(r, needed.get(r.id)), tracking: kindOf(r) });
 
     let checks: GroceryRow[] = [];
+    let beforeMeal: MealNeedRow[] = [];
+    let meals: MealItems[] = [];
     if (canCheck) {
         const candidates: G.CheckCandidate[] = [...records.values()].map(r => ({
             itemId: r.id,
@@ -421,25 +516,63 @@ export async function getGroceryView(user: User, now: Date = new Date()): Promis
             lastCheckedDate: r.state.lastCheckedDate,
             neededOn: needed.get(r.id)?.date ?? null,
             intervalDays: r.state.intervalDays,
+            covered: kindOf(r) === 'meals' ? G.reportCovers(reportedAt(r), usesOf(r.id), nowAt, times) : undefined,
         }));
         const listed = await todaysCheckList(fs, hid, today, () => G.dailyChecks(candidates, today, settings.dailyCheckCap));
         const status = new Map([...records].map(([id, r]) => [id, { active: r.active, lastCheckedDate: r.state.lastCheckedDate }]));
-        checks = G.pendingChecks(listed, status, today).map(id => toRow(records.get(id)!, needed.get(id)));
+        const pending = G.pendingChecks(listed, status, today);
+        checks = pending.map(id => rowOf(records.get(id)!));
+
+        // Before each of today's meals: live, so menu changes are asked about the same day.
+        beforeMeal = G.beforeMealChecks(
+            [...records.values()].map(r => ({
+                itemId: r.id,
+                active: r.active,
+                tracking: kindOf(r),
+                level: r.state.level,
+                lastCheckedDate: r.state.lastCheckedDate,
+                reportedAt: reportedAt(r),
+                uses: usesOf(r.id),
+            })),
+            new Set(pending),
+            nowAt,
+            times,
+        ).map(({ itemId, use }) => ({ ...rowOf(records.get(itemId)!), meal: use }));
+
+        meals = menu.today.map(m => ({
+            date: today,
+            slot: m.slot,
+            dish: m.dish,
+            items: m.itemIds.flatMap(id => (records.has(id) ? [rowOf(records.get(id)!)] : [])),
+        }));
     }
+
+    const upcoming: MealNeedRow[] = G.upcomingNeeds(
+        [...records.values()].map(r => ({
+            itemId: r.id,
+            active: r.active,
+            tracking: kindOf(r),
+            level: r.state.level,
+            urgent: !!r.urgent && r.urgent.date >= today,
+            uses: usesOf(r.id),
+        })),
+        nowAt,
+        times,
+    ).map(({ itemId, use, reason }) => ({ ...rowOf(records.get(itemId)!), meal: use, reason }));
 
     const saved = [...records.values()].filter(r => !r.virtual);
     const list = saved
         .filter(r => r.active && (G.LIST_LEVELS as readonly string[]).includes(r.state.level))
-        .map(r => toRow(r, needed.get(r.id)))
+        .map(rowOf)
         .sort(byUrgency);
-    const pantry = saved.map(r => toRow(r, needed.get(r.id))).sort(byCategoryThenName);
+    const pantry = saved.map(rowOf).sort(byCategoryThenName);
     const lastCheckDate = saved.reduce<string | null>((max, r) => {
         const d = r.state.lastCheckedDate;
         return d && (!max || d > max) ? d : max;
     }, null);
     const catalogEntries = [...catalog.items.values()].map(i => ({ id: i.id, en: i.en, hi: i.hi, or: i.or, category: i.category, aliases: i.aliases }));
 
-    return { today, canCheck, settings, checks, list, pantry, catalog: catalogEntries, lastCheckDate };
+    return { today, canCheck, settings, checks, beforeMeal, meals, upcoming, list, pantry, catalog: catalogEntries, lastCheckDate };
 }
 
 /**
@@ -501,33 +634,92 @@ async function notifyOutOfStock(fs: Fs, user: User, names: string[], nowMs: numb
 }
 
 /**
+ * "Paneer is out: needed for Palak paneer, dinner". One notification per item
+ * and meal (a fixed id), so two people reporting the same shortage, or a
+ * retried tap, don't send two. It is sent again only if it got worse: from
+ * Not enough to None, or newly urgent.
+ */
+async function notifyShort(
+    fs: Fs,
+    user: User,
+    short: { itemId: string; name: string; level: 'empty' | 'quarter'; urgent: boolean; date: string; slot: G.MealSlot; dish: string },
+): Promise<void> {
+    const ref = fs.doc(`households/${user.householdId}/notifications/short-${short.date}-${short.slot}-${short.itemId}`);
+    const payload = { item: short.name, dish: short.dish, level: short.level, urgent: short.urgent ? 1 : 0 };
+    try {
+        await fs.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            const fresh = { payload, readBy: [], createdAt: FieldValue.serverTimestamp(), actorId: user.uid, actorName: actorName(user) || '' };
+            if (!snap.exists) {
+                tx.set(ref, { type: 'grocery_short', date: short.date, mealType: short.slot, ...fresh });
+                return;
+            }
+            const before = (snap.data()?.payload ?? {}) as Record<string, unknown>;
+            const worse = (short.level === 'empty' && before.level !== 'empty') || (short.urgent && before.urgent !== 1);
+            if (worse) tx.update(ref, fresh);
+        });
+    } catch (err) {
+        console.error('[grocery] shortage notification failed:', err);
+    }
+}
+
+/**
  * Record a level for one item, by anyone allowed to: the same rules as the
  * cook's check (shopping list, next check, learning from run-outs), the item
  * is tracked again if it was not, and a new item joins the household pantry.
  * Empty sends the out-of-stock notification.
  */
+interface RecordOptions extends ReportOptions {
+    /** A new item that isn't in the catalogue (typed by someone). */
+    newItem?: PantryRecord;
+    /** Extra fields for the event, such as the meal a shortage is about. */
+    event?: Record<string, unknown>;
+    /** Set (or clear, with null) the urgent request; left alone when undefined. */
+    urgent?: Urgent | null;
+    /** Send the usual out-of-stock notification for Empty (default true). */
+    notify?: boolean;
+}
+
 async function recordLevel(
     user: User,
     itemId: string,
     level: G.StockLevel,
     now: Date,
-    newItem?: PantryRecord,
-): Promise<{ ok: true; item: MarkedItem } | { ok: false; error: GroceryError }> {
+    opts: RecordOptions = {},
+): Promise<{ ok: true; item: MarkedItem; levelAtMs: number | null } | { ok: false; error: GroceryError }> {
     const fs = adminFirestore();
     const [settings, catalog] = await Promise.all([readSettings(fs, user.householdId), loadCatalog(fs)]);
     const today = localTime(now).date;
     const nowMs = now.getTime();
     const ref = fs.doc(`${pantryPath(user.householdId)}/${itemId}`);
+    const eventRef = opts.opId ? ref.collection('events').doc(opts.opId) : ref.collection('events').doc();
     let item: MarkedItem | null = null;
     let from: G.ItemLevel = 'unknown';
+    let repeated = false;
+    // The item's level time once saved, so the screen can send it with a correction.
+    let savedAt: number | null = null;
     try {
         await fs.runTransaction(async tx => {
-            const snap = await tx.get(ref);
+            repeated = false;
+            const [snap, earlier] = await Promise.all([tx.get(ref), opts.opId ? tx.get(eventRef) : Promise.resolve(null)]);
             const catalogItem = catalog.items.get(itemId);
-            if (!snap.exists && !catalogItem && !newItem) throw new GroceryNotFound();
-            const rec = snap.exists ? readPantry(itemId, snap.data()!, today) : catalogItem ? recordFromCatalog(catalogItem, today) : newItem!;
+            if (!snap.exists && !catalogItem && !opts.newItem) throw new GroceryNotFound();
+            const rec = snap.exists ? readPantry(itemId, snap.data()!, today) : catalogItem ? recordFromCatalog(catalogItem, today) : opts.newItem!;
+            item = { itemId, en: rec.en, hi: rec.hi, or: rec.or, isNew: !snap.exists };
+            // The same tap sent twice (a retry): it was saved the first time.
+            if (earlier?.exists) {
+                repeated = true;
+                savedAt = rec.levelAtMs;
+                return;
+            }
+            // Someone changed it after this screen loaded: don't overwrite their
+            // newer report with an answer about the old one. Out of stock always counts.
+            if (opts.expectedLevelAtMs !== undefined && level !== 'empty' && rec.levelAtMs !== opts.expectedLevelAtMs) {
+                throw new GroceryChanged();
+            }
             from = rec.state.level;
             const { state, change } = G.applyReport(rec.state, level, today, settings.learning);
+            const urgent = opts.urgent !== undefined ? opts.urgent : level === 'full' || level === 'half' ? null : rec.urgent;
             const updated: PantryRecord = {
                 ...rec,
                 state,
@@ -537,45 +729,92 @@ async function recordLevel(
                 reportedByName: actorName(user) || null,
                 reportedByRole: user.role,
                 lastChange: change ? { ...change, date: today } : rec.lastChange,
+                urgent,
             };
             tx.set(ref, { ...toDoc(updated, nowMs), ...(snap.exists ? {} : { createdAtMs: nowMs, addedBy: user.uid }) }, { merge: true });
-            tx.set(ref.collection('events').doc(), {
+            tx.set(eventRef, {
                 type: snap.exists ? 'report' : 'add',
                 level,
+                from: rec.state.level,
                 by: user.uid,
                 byName: actorName(user) || null,
                 role: user.role,
                 at: nowMs,
                 date: today,
                 change: change ?? null,
+                hid: user.householdId,
+                ...opts.event,
             });
             item = { itemId, en: updated.en, hi: updated.hi, or: updated.or, isNew: !snap.exists };
+            savedAt = nowMs;
         });
     } catch (err) {
         if (err instanceof GroceryNotFound) return { ok: false, error: 'not-found' };
+        if (err instanceof GroceryChanged) return { ok: false, error: 'changed' };
         console.error('[grocery] recordLevel failed:', err);
         return { ok: false, error: 'failed' };
     }
     const marked = item as MarkedItem | null;
     if (!marked) return { ok: false, error: 'failed' };
-    if (level === 'empty') await notifyOutOfStock(fs, user, [marked.en], nowMs);
+    if (repeated) return { ok: true, item: marked, levelAtMs: savedAt };
+    if (level === 'empty' && opts.notify !== false) await notifyOutOfStock(fs, user, [marked.en], nowMs);
     queueLevelChanges(user.householdId, [{ itemId, name: marked.en, from, to: level }]);
-    return { ok: true, item: marked };
+    return { ok: true, item: marked, levelAtMs: savedAt };
 }
 
-/** The cook reports how much of an item is left (from the daily check or the Pantry page). */
-export async function reportStock(user: User, itemId: unknown, level: unknown, now: Date = new Date()): Promise<GroceryResult> {
-    if (!validUser(user) || !isSafeDocId(itemId) || !G.isStockLevel(level)) return { ok: false, error: 'invalid' };
+/**
+ * The cook reports how much of an item is left (from the daily check, the
+ * before-meal rows or the Pantry page). `options`: `opId`, and `levelAtMs`
+ * as the screen showed it, so a stale answer can't overwrite a newer one.
+ */
+export async function reportStock(user: User, itemId: unknown, level: unknown, now: Date = new Date(), options?: unknown): Promise<GroceryResult<{ levelAtMs: number | null }>> {
+    const opts = readReportOptions(options);
+    if (!validUser(user) || !isSafeDocId(itemId) || !G.isStockLevel(level) || !opts) return { ok: false, error: 'invalid' };
     if (!(await canCheckStock(adminFirestore(), user))) return { ok: false, error: 'forbidden' };
-    const result = await recordLevel(user, itemId, level, now);
-    return result.ok ? { ok: true } : result;
+    const result = await recordLevel(user, itemId, level, now, opts);
+    return result.ok ? { ok: true, data: { levelAtMs: result.levelAtMs } } : result;
 }
 
 /** Anyone in the household marks a listed item Out of stock or Full. */
-export async function markItem(user: User, itemId: unknown, level: unknown, now: Date = new Date()): Promise<GroceryResult<MarkedItem>> {
-    if (!validUser(user) || !isRole(user.role) || !isSafeDocId(itemId) || !G.isMemberLevel(level)) return { ok: false, error: 'invalid' };
-    const result = await recordLevel(user, itemId, level, now);
+export async function markItem(user: User, itemId: unknown, level: unknown, now: Date = new Date(), options?: unknown): Promise<GroceryResult<MarkedItem>> {
+    const opts = readReportOptions(options);
+    if (!validUser(user) || !isRole(user.role) || !isSafeDocId(itemId) || !G.isMemberLevel(level) || !opts) return { ok: false, error: 'invalid' };
+    const result = await recordLevel(user, itemId, level, now, opts);
     return result.ok ? { ok: true, data: result.item } : result;
+}
+
+/**
+ * "Something missing" on a meal: the cook, or an owner with no cook, says an
+ * item is out ('empty') or not enough ('quarter') for that meal, and can ask
+ * for it to be bought urgently. The dish comes from the menu, not the screen.
+ * One notification per item and meal tells the household which meal is at risk.
+ */
+export async function reportShort(user: User, input: unknown, now: Date = new Date()): Promise<GroceryResult<MarkedItem>> {
+    if (!validUser(user) || !input || typeof input !== 'object') return { ok: false, error: 'invalid' };
+    const r = input as Record<string, unknown>;
+    const opts = readReportOptions({ opId: r.opId });
+    const today = localTime(now).date;
+    if (!opts || !isSafeDocId(r.itemId) || (r.level !== 'empty' && r.level !== 'quarter') || !isSlot(r.slot)
+        || !isDate(r.date) || r.date < G.addDays(today, -1) || r.date > G.addDays(today, 7) || typeof r.urgent !== 'boolean') {
+        return { ok: false, error: 'invalid' };
+    }
+    const fs = adminFirestore();
+    if (!(await canCheckStock(fs, user))) return { ok: false, error: 'forbidden' };
+    const meal = (await findMeals(fs, user.householdId, [r.date])).get(r.date);
+    const dish = meal?.[r.slot];
+    if (!dish || !G.MEAL_SLOT_ORDER.includes(r.slot) || typeof dish.item_name !== 'string' || !dish.item_name.trim() || dish.item_name === 'Not Set') {
+        return { ok: false, error: 'invalid' };
+    }
+    const mealRef = { date: r.date, slot: r.slot, dish: dish.item_name.trim().slice(0, 120) };
+    const result = await recordLevel(user, r.itemId, r.level, now, {
+        opId: opts.opId,
+        event: { type: 'short', meal: mealRef, urgent: r.urgent },
+        urgent: r.urgent ? { ...mealRef, byName: actorName(user) || null, atMs: now.getTime() } : undefined,
+        notify: false,
+    });
+    if (!result.ok) return result;
+    await notifyShort(fs, user, { itemId: r.itemId, name: result.item.en, level: r.level, urgent: r.urgent, ...mealRef });
+    return { ok: true, data: result.item };
 }
 
 const newItemSchema = z.object({
@@ -655,15 +894,16 @@ export async function addItem(user: User, name: unknown, level: unknown, now: Da
     const named = existing ? null : await nameNewItem(typed, catalog);
     const itemId = existing?.id ?? named!.catalogId ?? customId(named!.en);
     const newItem = named && !named.catalogId
-        ? recordFromCatalog({ id: itemId, en: named.en, hi: named.hi, or: named.or, category: named.category, intervalDays: named.intervalDays, aliases: [] }, today)
+        ? recordFromCatalog({ id: itemId, en: named.en, hi: named.hi, or: named.or, category: named.category, intervalDays: named.intervalDays, aliases: [], tracking: 'level' }, today)
         : undefined;
-    const result = await recordLevel(user, itemId, level, now, newItem);
+    const result = await recordLevel(user, itemId, level, now, { newItem });
     return result.ok ? { ok: true, data: result.item } : result;
 }
 
-/** Bought (members, owner) or Groceries arrived (cook): the items are full again. */
-export async function restockItems(user: User, itemIds: unknown, now: Date = new Date()): Promise<GroceryResult> {
-    if (!validUser(user)) return { ok: false, error: 'invalid' };
+/** Bought (members, owner) or Groceries arrived (cook): the items are full again. `options.opId` makes a retry safe. */
+export async function restockItems(user: User, itemIds: unknown, now: Date = new Date(), options?: unknown): Promise<GroceryResult> {
+    const opts = readReportOptions(options);
+    if (!validUser(user) || !opts) return { ok: false, error: 'invalid' };
     const ids = Array.isArray(itemIds) ? [...new Set(itemIds.filter(isSafeDocId))].slice(0, 50) : [];
     if (ids.length === 0) return { ok: false, error: 'invalid' };
     const fs = adminFirestore();
@@ -675,10 +915,13 @@ export async function restockItems(user: User, itemIds: unknown, now: Date = new
     try {
         await fs.runTransaction(async tx => {
             changes.length = 0;
+            const eventRefs = refs.map(ref => (opts.opId ? ref.collection('events').doc(opts.opId) : ref.collection('events').doc()));
             const snaps = await tx.getAll(...refs);
+            const earlier = opts.opId ? await tx.getAll(...eventRefs) : [];
             snaps.forEach((snap, i) => {
                 const catalogItem = catalog.items.get(ids[i]);
                 if (!snap.exists && !catalogItem) return;
+                if (earlier[i]?.exists) return; // this tap was already saved
                 const rec = snap.exists ? readPantry(ids[i], snap.data()!, today) : recordFromCatalog(catalogItem!, today);
                 changes.push({ itemId: ids[i], name: rec.en, from: rec.state.level, to: 'full' });
                 const updated: PantryRecord = {
@@ -689,9 +932,10 @@ export async function restockItems(user: User, itemIds: unknown, now: Date = new
                     levelAtMs: nowMs,
                     reportedByName: actorName(user) || null,
                     reportedByRole: isRole(user.role) ? user.role : null,
+                    urgent: null,
                 };
-                tx.set(refs[i], { ...toDoc(updated, nowMs), ...(snap.exists ? {} : { createdAtMs: nowMs, addedBy: user.uid }) });
-                tx.set(refs[i].collection('events').doc(), { type: user.role === 'cook' ? 'arrived' : 'bought', level: 'full', by: user.uid, byName: actorName(user) || null, role: user.role, at: nowMs, date: today });
+                tx.set(refs[i], { ...toDoc(updated, nowMs), ...(snap.exists ? {} : { createdAtMs: nowMs, addedBy: user.uid }) }, { merge: true });
+                tx.set(eventRefs[i], { type: user.role === 'cook' ? 'arrived' : 'bought', level: 'full', from: rec.state.level, by: user.uid, byName: actorName(user) || null, role: user.role, at: nowMs, date: today, hid: user.householdId });
             });
         });
         queueLevelChanges(user.householdId, changes);
@@ -717,9 +961,12 @@ export async function restockFromBasket(
     const today = localTime(now).date;
     const nowMs = now.getTime();
     const ref = fs.doc(`${pantryPath(householdId)}/${itemId}`);
+    const requestKey = `mb-${info.requestId.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 60)}`;
+    const eventRef = info.requestId ? ref.collection('events').doc(requestKey) : ref.collection('events').doc();
     return fs.runTransaction(async tx => {
-        const snap = await tx.get(ref);
+        const [snap, earlier] = await Promise.all([tx.get(ref), info.requestId ? tx.get(eventRef) : Promise.resolve(null)]);
         if (!snap.exists) return false;
+        if (earlier?.exists) return true; // this order was already recorded
         const rec = readPantry(itemId, snap.data()!, today);
         const updated: PantryRecord = {
             ...rec,
@@ -729,9 +976,10 @@ export async function restockFromBasket(
             levelAtMs: nowMs,
             reportedByName: 'Milkbasket',
             reportedByRole: null,
+            urgent: null,
         };
         tx.set(ref, toDoc(updated, nowMs), { merge: true });
-        tx.set(ref.collection('events').doc(), {
+        tx.set(eventRef, {
             type: 'bought',
             level: 'full',
             by: 'milkbasket',
@@ -772,11 +1020,20 @@ export async function setItemTracking(user: User, itemId: unknown, active: unkno
     const catalog = await loadCatalog(fs);
     const ref = fs.doc(`${pantryPath(user.householdId)}/${itemId}`);
     const today = localTime(new Date()).date;
-    const snap = await ref.get();
     const catalogItem = catalog.items.get(itemId);
-    if (!snap.exists && !catalogItem) return { ok: false, error: 'not-found' };
-    const rec = snap.exists ? readPantry(itemId, snap.data()!, today) : recordFromCatalog(catalogItem!, today);
-    await ref.set({ ...toDoc({ ...rec, active, virtual: false }, Date.now()), ...(snap.exists ? {} : { createdAtMs: Date.now(), addedBy: user.uid }) });
+    try {
+        await fs.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            if (!snap.exists && !catalogItem) throw new GroceryNotFound();
+            const rec = snap.exists ? readPantry(itemId, snap.data()!, today) : recordFromCatalog(catalogItem!, today);
+            const nowMs = Date.now();
+            tx.set(ref, { ...toDoc({ ...rec, active, virtual: false }, nowMs), ...(snap.exists ? {} : { createdAtMs: nowMs, addedBy: user.uid }) }, { merge: true });
+        });
+    } catch (err) {
+        if (err instanceof GroceryNotFound) return { ok: false, error: 'not-found' };
+        console.error('[grocery] setItemTracking failed:', err);
+        return { ok: false, error: 'failed' };
+    }
     return { ok: true };
 }
 
@@ -918,6 +1175,7 @@ export async function addNoteItems(user: User, items: unknown, now: Date = new D
             category: r.category,
             intervalDays: G.clampInterval(Number(r.intervalDays) || 7),
             aliases: [],
+            tracking: 'level',
         }, today);
         clean.push({ rec, level });
     }
@@ -937,11 +1195,19 @@ export async function addNoteItems(user: User, items: unknown, now: Date = new D
                     levelChanges.push({ itemId: rec.id, name: rec.en, from: rec.state.level, to: level });
                     const applied = G.applyReport(rec.state, level, today, settings.learning);
                     change = applied.change;
-                    rec = { ...rec, state: applied.state, levelAtMs: nowMs, reportedByName: actorName(user) || null, reportedByRole: user.role, lastChange: change ? { ...change, date: today } : rec.lastChange };
+                    rec = {
+                        ...rec,
+                        state: applied.state,
+                        levelAtMs: nowMs,
+                        reportedByName: actorName(user) || null,
+                        reportedByRole: user.role,
+                        lastChange: change ? { ...change, date: today } : rec.lastChange,
+                        urgent: level === 'full' || level === 'half' ? null : rec.urgent,
+                    };
                     if (level === 'empty') emptyNames.push(rec.en);
                 }
-                tx.set(refs[i], { ...toDoc({ ...rec, active: true, virtual: false }, nowMs), ...(snap.exists ? {} : { createdAtMs: nowMs, addedBy: user.uid }) });
-                tx.set(refs[i].collection('events').doc(), { type: snap.exists ? 'report' : 'add', level, by: user.uid, at: nowMs, date: today, change });
+                tx.set(refs[i], { ...toDoc({ ...rec, active: true, virtual: false }, nowMs), ...(snap.exists ? {} : { createdAtMs: nowMs, addedBy: user.uid }) }, { merge: true });
+                tx.set(refs[i].collection('events').doc(), { type: snap.exists ? 'report' : 'add', level, by: user.uid, at: nowMs, date: today, change, hid: user.householdId });
             });
         });
     } catch (err) {

@@ -243,6 +243,9 @@
         "respChanged": "{{actor}} reassigned {{slot}} to {{toName}}",
         "respBulkChanged": "{{actor}} updated cooking duties on {{count}} days",
         "groceryOut": "{{actor}} reported out of stock: {{items}}",
+        "groceryShortOut": "{{actor}}: {{item}} is out, needed for {{dish}} ({{mealType}})",
+        "groceryShortLow": "{{actor}}: not enough {{item}} for {{dish}} ({{mealType}})",
+        "groceryUrgent": "Urgent from {{actor}}: {{item}} needed for {{dish}} ({{mealType}})",
         "milkbasketReview": "Milkbasket needs an OK: {{items}}",
         "milkbasketAdded": "Added to Milkbasket: {{items}}",
         "milkbasketFailed": "Milkbasket couldn’t add: {{items}}",
@@ -424,6 +427,9 @@
         "minutesAgo": "{{count}} min ago",
         "hoursAgo": "{{count}} h ago",
         "loadFailed": "Couldn’t load groceries. Please try again.",
+        "changed": "Someone changed {{name}} just now. Check the latest level and tap again if it’s different.",
+        "changedBy": "{{who}} already marked {{name}} {{level}} today. Tap again to change it.",
+        "someone": "Someone",
         "neededFor": "Needed {{day}}: {{dishes}}",
         "level": {
             "full": "Full",
@@ -454,6 +460,39 @@
             "allDone": "All checked for today. Thank you!",
             "failed": "Couldn’t save {{name}}. Please try again."
         },
+        "beforeMeal": {
+            "breakfast": "Before breakfast",
+            "lunch": "Before lunch",
+            "dinner": "Before dinner",
+            "help": "An earlier meal may have used these. How much is left?"
+        },
+        "missing": {
+            "button": "Something missing?",
+            "title": "Missing for {{dish}}",
+            "which": "Which item?",
+            "how": "How much is there?",
+            "none": "None left",
+            "notEnough": "Not enough",
+            "urgent": "Needed urgently",
+            "urgentHelp": "Tell the household it’s needed for this meal.",
+            "save": "Tell the household",
+            "saved": "Saved. The household can see {{name}} is needed.",
+            "failed": "Couldn’t save {{name}}. Please try again.",
+            "noItems": "None of this dish’s ingredients are tracked in the pantry.",
+            "other": "Something else?",
+            "otherLink": "Update it in the pantry",
+            "pick": "Pick the item that’s missing."
+        },
+        "upcoming": {
+            "title": "For upcoming meals",
+            "forMeal": "For {{dish}} · {{meal}}, {{day}}",
+            "reason": {
+                "urgent": "Urgent",
+                "out": "Out",
+                "low": "Low",
+                "unchecked": "Not checked"
+            }
+        },
         "note": {
             "title": "Add or report an item",
             "description": "Type a short note. Nothing is saved until you confirm.",
@@ -473,7 +512,9 @@
         "card": {
             "title": "{{count}} to buy",
             "out": "{{count}} out of stock",
-            "low": "{{count}} running low"
+            "low": "{{count}} running low",
+            "urgent": "Urgent: {{items}}",
+            "unchecked": "{{count}} to check"
         },
         "list": {
             "title": "Groceries",
@@ -485,7 +526,7 @@
             "low": "Running low",
             "getting": "Getting low",
             "emptyTitle": "Nothing to buy",
-            "emptyBody": "Everything was in stock at the last check ({{day}}).",
+            "emptyBody": "Nothing reported low since the last check ({{day}}).",
             "emptyNever": "When someone marks an item out of stock, or the cook checks the stock, it shows here.",
             "lastChecked": "Last stock check: {{day}}.",
             "reportedBy": "Reported by {{name}} · {{when}}",
@@ -518,6 +559,9 @@
             "learning": "Learn intervals",
             "learningOn": "On (recommended)",
             "learningOff": "Off",
+            "mealTimes": "Meal times",
+            "mealTimesHelp": "Before each meal, whoever checks stock is asked about the items that meal needs.",
+            "mealTimesInvalid": "Breakfast must be before lunch, and lunch before dinner.",
             "saved": "Saved.",
             "failed": "Couldn’t save. Please try again.",
             "itemsTitle": "Check intervals",

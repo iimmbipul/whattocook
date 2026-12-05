@@ -2,7 +2,7 @@
 
 import { addDays } from './logic';
 import { localName } from './catalog';
-import type { GroceryAdminView, GroceryView } from './types';
+import type { GroceryAdminView, GroceryRow, GroceryView } from './types';
 
 /*
  * Browser-side loading for the grocery screens. One request is shared by the
@@ -71,6 +71,20 @@ export function groceryDayLabel(date: string, today: string, t: T, locale: strin
     if (date === addDays(today, 1)) return t('grocery.tomorrow');
     return new Intl.DateTimeFormat(INTL_LOCALE[locale] ?? 'en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
         .format(new Date(`${date}T00:00:00Z`));
+}
+
+/** A fresh id for one tap, sent with a report so a retried request is saved once. */
+export function newOpId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** The newest copy of an item in a view, wherever it appears. */
+export function findRow(view: GroceryView, itemId: string): GroceryRow | undefined {
+    return view.pantry.find(r => r.itemId === itemId)
+        ?? view.checks.find(r => r.itemId === itemId)
+        ?? view.beforeMeal.find(r => r.itemId === itemId)
+        ?? view.upcoming.find(r => r.itemId === itemId);
 }
 
 /** The item's name in the viewer's language. */

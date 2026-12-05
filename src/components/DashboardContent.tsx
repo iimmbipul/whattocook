@@ -19,6 +19,8 @@ import { getFormattedDate } from '@/lib/permissions';
 import MealCard from './MealCard';
 import GroceryToday from './grocery/GroceryToday';
 import CookMenuGate from './grocery/CookMenuGate';
+import MealGroceryStrip from './grocery/MealGroceryStrip';
+import { refreshGroceryView } from '@/lib/grocery/client';
 import { addDays, format, isSameDay } from 'date-fns';
 import { useLocale } from '@/context/LocaleContext';
 import {
@@ -41,6 +43,7 @@ export default function DashboardContent() {
     const router = useRouter();
     const { t } = useLocale();
     const householdId = user?.householdId;
+    const uid = user?.uid;
 
     // State for selected date (defaults to Today)
     const [selectedDate, setSelectedDate] = useState(new Date());
@@ -160,7 +163,9 @@ export default function DashboardContent() {
         } catch (error) {
             console.error("Error fetching meal:", error);
         }
-    }, [householdId, showMealIfCurrent]);
+        // A changed dish can change which groceries the next meals need.
+        if (uid) void refreshGroceryView(uid);
+    }, [householdId, uid, showMealIfCurrent]);
 
     if (loading) {
         return <PageLoader label={t('dashboard.loading')} />;
@@ -271,6 +276,7 @@ export default function DashboardContent() {
                             responsibleMemberId={chefId}
                             onRefresh={onRefresh}
                             householdId={user.householdId}
+                            groceries={isToday ? <MealGroceryStrip date={date} slot={type} /> : undefined}
                         />
                     );
                 })}

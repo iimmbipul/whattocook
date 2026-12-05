@@ -1,7 +1,7 @@
 'use client';
 
 import { MealItem, UserRole } from '@/types/meal';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import EditMealModal from './EditMealModal';
 import AlternativeMealsModal from './AlternativeMealsModal';
 import AttendingMembersModal from './AttendingMembersModal';
@@ -66,6 +66,8 @@ interface MealCardProps {
     /** uid of the chef for this slot, used to show "you". */
     responsibleMemberId?: string;
     householdId: string;
+    /** Grocery questions for this meal (today's cards, for whoever reports stock). */
+    groceries?: ReactNode;
 }
 
 export default function MealCard({
@@ -83,6 +85,7 @@ export default function MealCard({
     responsibleMemberPhone,
     responsibleMemberId,
     householdId,
+    groceries,
     onRefresh
 }: MealCardProps & { onRefresh: () => void }) {
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -222,6 +225,8 @@ export default function MealCard({
                     {displayIngredients && displayIngredients.length > 0 && (
                         <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-ink-muted">{displayIngredients.join(', ')}</p>
                     )}
+
+                    {groceries}
 
                     {meal.nutrients && (
                         <dl className="mt-3 grid grid-cols-4 gap-2">

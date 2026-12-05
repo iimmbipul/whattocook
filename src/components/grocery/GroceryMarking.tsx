@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, EmptyState } from '@/components/ui/Card';
 import { TextInput } from '@/components/ui/Field';
 import { addGroceryItem, markGroceryItem } from '@/lib/grocery/actions';
-import { itemName, markedAt, refreshGroceryView } from '@/lib/grocery/client';
+import { itemName, markedAt, newOpId, refreshGroceryView } from '@/lib/grocery/client';
 import { CATEGORIES, type Category } from '@/lib/grocery/catalog';
 import { exactItem, searchItems, type ItemLevel, type MemberLevel } from '@/lib/grocery/logic';
 import type { GroceryResult, GroceryRow, GroceryView, MarkedItem } from '@/lib/grocery/types';
@@ -56,7 +56,7 @@ export function useGroceryMarking(uid: string) {
     return {
         busy,
         notice,
-        mark: (itemId: string, name: string, level: MemberLevel) => run(`${itemId}:${level}`, name, level, () => markGroceryItem(itemId, level)),
+        mark: (itemId: string, name: string, level: MemberLevel) => run(`${itemId}:${level}`, name, level, () => markGroceryItem(itemId, level, { opId: newOpId() })),
         add: (name: string, level: MemberLevel) => run(`new:${level}`, name, level, () => addGroceryItem(name, level)),
     };
 }

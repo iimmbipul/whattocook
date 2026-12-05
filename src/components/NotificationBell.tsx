@@ -22,7 +22,9 @@ function TypeIcon({ type }: { type: NotificationDoc['type'] }) {
         case 'responsibility_changed':
         case 'responsibility_bulk_changed':
             return <Users {...props} />;
-        case 'grocery_out': return <ShoppingBasket {...props} />;
+        case 'grocery_out':
+        case 'grocery_short':
+            return <ShoppingBasket {...props} />;
         case 'milkbasket': return <ShoppingCart {...props} />;
         default: return <Bell {...props} />;
     }
@@ -32,6 +34,7 @@ function typeTone(type: NotificationDoc['type']): string {
     switch (type) {
         case 'meal_skipped':
         case 'grocery_out':
+        case 'grocery_short':
             return 'bg-danger-soft text-danger';
         case 'meal_unskipped': return 'bg-success-soft text-success';
         case 'responsibility_changed':
@@ -112,6 +115,17 @@ function useMessage() {
                 return t('notifications.groceryOut', {
                     actor: n.actorName,
                     items: String(p.items ?? ''),
+                });
+            }
+            case 'grocery_short': {
+                // A meal item that ran out or ran short, for a named meal (and maybe urgent).
+                const key = p.urgent === 1 ? 'notifications.groceryUrgent'
+                    : p.level === 'empty' ? 'notifications.groceryShortOut' : 'notifications.groceryShortLow';
+                return t(key, {
+                    actor: n.actorName,
+                    item: String(p.item ?? ''),
+                    dish: String(p.dish ?? ''),
+                    mealType: mealTypeLabel,
                 });
             }
             case 'milkbasket': {
