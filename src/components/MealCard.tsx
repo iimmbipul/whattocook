@@ -364,6 +364,7 @@ export default function MealCard({
                 isOpen={isBoredOpen}
                 onClose={() => setIsBoredOpen(false)}
                 currentMealName={displayName}
+                currentMeal={meal}
                 mealId={mealId}
                 mealType={mealType}
                 householdId={householdId}

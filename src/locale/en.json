@@ -353,7 +353,21 @@
         "confirmBody": "We’ll write the recipe and nutrition for {{name}} and use it for {{meal}}.",
         "confirmButton": "Swap dish",
         "updating": "Updating to {{name}}…",
-        "failed": "Couldn’t swap the dish. Please try again."
+        "failed": "Couldn’t swap the dish. Please try again.",
+        "proteinG": "{{grams}} g protein",
+        "nowLabel": "Now",
+        "dietNote": {
+            "vegan": "Only vegan dishes, as your plan is Vegan.",
+            "vegetarian": "Only vegetarian dishes, as your menu has no meat, fish or egg.",
+            "eggetarian": "No meat or fish dishes, as your menu has none."
+        },
+        "diet": {
+            "vegan": "Vegan",
+            "veg": "Veg",
+            "egg": "Egg",
+            "nonVeg": "Non-veg"
+        },
+        "breaksRules": "{{name}} needs something your household doesn’t eat, so it wasn’t saved. Please pick another dish."
     },
     "myPlates": {
         "title": "My Plates",
