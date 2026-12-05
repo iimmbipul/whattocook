@@ -436,6 +436,7 @@ function notificationTitle(n: DocumentData): { kind: TimelineItem['kind']; title
         case 'responsibility_changed': return { kind: 'meal', title: `${who} changed a cooking duty${when ? ` (${when})` : ''}` };
         case 'responsibility_bulk_changed': return { kind: 'meal', title: `${who} reassigned cooking duties` };
         case 'grocery_out': return { kind: 'grocery', title: `${who} marked groceries as running out` };
+        case 'grocery_short': return { kind: 'grocery', title: `${who} reported ${str(n.payload?.item, 60) ?? 'an item'} ${n.payload?.level === 'empty' ? 'out' : 'short'} for ${when || 'a meal'}${n.payload?.urgent === 1 ? ' (urgent)' : ''}` };
         case 'milkbasket': return { kind: 'grocery', title: `Milkbasket: ${str(n.payload?.kind, 20) ?? 'update'}` };
         default: return { kind: 'house', title: `${who}: ${str(n.type, 40) ?? 'activity'}` };
     }

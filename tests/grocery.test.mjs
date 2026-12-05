@@ -5,6 +5,7 @@ import {
     addDays, applyPinnedInterval, applyReport, applyRestock, buildTermIndex, cleanSettings, dailyChecks,
     learnInterval, matchItem, newPantryState, parseLevelWords, splitNote,
     exactItem, isMemberLevel, matchScore, pendingChecks, searchItems,
+    DEFAULT_MEAL_TIMES, MAX_BEFORE_MEAL, beforeMealChecks, cleanMealTimes, momentOf, nextUse, reportCovers, upcomingNeeds,
 } from '../src/lib/grocery/logic.ts';
 
 test('learning: shorter at once, longer halfway', () => {
@@ -91,8 +92,8 @@ test('the daily list: due or needed, most urgent first, capped', () => {
 });
 
 test('settings are clamped to sane values', () => {
-    assert.deepEqual(cleanSettings({ lookAheadDays: 30, dailyCheckCap: 0, learning: 'yes' }), { lookAheadDays: 7, dailyCheckCap: 3, learning: true });
-    assert.deepEqual(cleanSettings(null), { lookAheadDays: 3, dailyCheckCap: 8, learning: true });
+    assert.deepEqual(cleanSettings({ lookAheadDays: 30, dailyCheckCap: 0, learning: 'yes' }), { lookAheadDays: 7, dailyCheckCap: 3, learning: true, mealTimes: DEFAULT_MEAL_TIMES });
+    assert.deepEqual(cleanSettings(null), { lookAheadDays: 3, dailyCheckCap: 8, learning: true, mealTimes: DEFAULT_MEAL_TIMES });
 });
 
 test('typed notes in Hinglish, Hindi and Odia', () => {
@@ -178,4 +179,121 @@ test('a member marking Out of stock follows the same rules as the cook', () => {
     const full = applyReport(r.state, 'full', day(4)); // marked Full: a new cycle starts
     assert.equal(full.state.lastRestockDate, day(4));
     assert.equal(full.state.nextCheckDate, day(7));
+});
+
+// ---- Meal items: ask again before each later meal (P0-1, P0-2) ----
+
+const TIMES = DEFAULT_MEAL_TIMES; // 09:00, 13:30, 20:30
+const SUN = '2026-12-06', MON = '2026-12-07', TUE = '2026-12-08';
+const at = (date, hhmm) => `${date}T${hhmm}`;
+const eat = (date, slot, dish = `${slot} dish`) => ({ date, slot, dish });
+
+test('meal times: valid times in order are kept, anything else falls back', () => {
+    assert.deepEqual(cleanMealTimes({ breakfast: '08:15', lunch: '13:00', dinner: '21:45' }), { breakfast: '08:15', lunch: '13:00', dinner: '21:45' });
+    assert.deepEqual(cleanMealTimes({ breakfast: '14:00', lunch: '13:00', dinner: '21:00' }), TIMES); // out of order
+    assert.deepEqual(cleanMealTimes({ breakfast: '8:00', lunch: '13:00', dinner: '21:00' }), TIMES); // not HH:MM
+    assert.deepEqual(cleanMealTimes({ breakfast: '08:00', lunch: '25:00', dinner: '21:00' }), TIMES);
+    assert.deepEqual(cleanMealTimes(undefined), TIMES);
+    assert.equal(momentOf(MON, 8 * 60 + 5), at(MON, '08:05'));
+    assert.equal(momentOf(MON, 24 * 60 + 30), at(MON, '23:59')); // never past the day
+});
+
+test('the next use is the first meal whose time has not come', () => {
+    const uses = [eat(TUE, 'lunch'), eat(MON, 'dinner'), eat(MON, 'lunch')];
+    assert.deepEqual(nextUse(uses, at(MON, '08:00'), TIMES), eat(MON, 'lunch'));
+    assert.deepEqual(nextUse(uses, at(MON, '13:30'), TIMES), eat(MON, 'dinner')); // lunch time has come
+    assert.deepEqual(nextUse(uses, at(MON, '21:00'), TIMES), eat(TUE, 'lunch'));
+    assert.equal(nextUse(uses, at(TUE, '14:00'), TIMES), null);
+});
+
+test('a report covers a meal item until a meal that uses it has happened', () => {
+    const uses = [eat(MON, 'lunch'), eat(MON, 'dinner')];
+    assert.equal(reportCovers(null, uses, at(MON, '08:00'), TIMES), false); // never reported
+    assert.equal(reportCovers(at(MON, '08:00'), uses, at(MON, '12:00'), TIMES), true);
+    assert.equal(reportCovers(at(MON, '08:00'), uses, at(MON, '13:30'), TIMES), false); // lunch has happened
+    assert.equal(reportCovers(at(MON, '15:00'), uses, at(MON, '18:00'), TIMES), true); // asked again after lunch
+    assert.equal(reportCovers(at(SUN, '18:00'), uses, at(MON, '08:00'), TIMES), true); // yesterday still counts
+    assert.equal(reportCovers('2026-12-05T18:00', [], at(MON, '08:00'), TIMES), false); // before yesterday: too old
+});
+
+test('before-meal checks: meal items first, then never-checked staples, capped per meal', () => {
+    const c = (itemId, extra = {}) => ({
+        itemId, active: true, tracking: 'meals', level: 'full', lastCheckedDate: MON,
+        reportedAt: at(MON, '08:00'), uses: [eat(MON, 'lunch'), eat(MON, 'dinner')], ...extra,
+    });
+    const now = at(MON, '15:00');
+    const rows = beforeMealChecks([
+        c('paneer'), // used at lunch after the morning report: ask
+        c('cream', { reportedAt: at(MON, '14:00') }), // answered after lunch: covered
+        c('fish', { level: 'empty' }), // already on the shopping list
+        c('mutton', { active: false }), // not tracked
+        c('chicken', { uses: [eat(TUE, 'lunch')] }), // next use isn't today
+        c('mushroom'), // waiting in the morning check
+        c('rajma', { tracking: 'level', level: 'unknown', lastCheckedDate: null, reportedAt: null }), // new staple
+        c('atta', { tracking: 'level', level: 'half' }), // staple with a level: the interval handles it
+    ], new Set(['mushroom']), now, TIMES);
+    assert.deepEqual(rows.map(r => r.itemId), ['paneer', 'rajma']);
+    assert.deepEqual(rows[0].use, eat(MON, 'dinner'));
+
+    const many = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => c(id));
+    assert.equal(beforeMealChecks(many, new Set(), now, TIMES).length, MAX_BEFORE_MEAL);
+});
+
+test('upcoming needs: urgent first, then by meal time, with the reason', () => {
+    const c = (itemId, level, uses, extra = {}) => ({ itemId, active: true, tracking: 'meals', level, urgent: false, uses, ...extra });
+    const rows = upcomingNeeds([
+        c('paneer', 'quarter', [eat(MON, 'dinner')]),
+        c('chicken', 'unknown', [eat(MON, 'dinner')]),
+        c('fish', 'empty', [eat(TUE, 'lunch')]),
+        c('cream', 'full', [eat(TUE, 'dinner')], { urgent: true }),
+        c('mushroom', 'full', [eat(MON, 'dinner')]), // fine
+        c('onion', 'unknown', [eat(MON, 'dinner')], { tracking: 'level' }), // unchecked staple: left to the cook's checks
+        c('mutton', 'empty', [eat(MON, 'lunch')]), // its meal has passed, no later use
+    ], at(MON, '15:00'), TIMES);
+    assert.deepEqual(rows.map(r => [r.itemId, r.reason]), [
+        ['cream', 'urgent'], ['paneer', 'low'], ['chicken', 'unchecked'], ['fish', 'out'],
+    ]);
+});
+
+test('morning check: a meal item is asked again once a meal has used it', () => {
+    const c = (itemId, covered, extra = {}) =>
+        ({ itemId, active: true, level: 'full', nextCheckDate: '2026-12-20', lastCheckedDate: SUN, neededOn: MON, intervalDays: 7, covered, ...extra });
+    assert.deepEqual(dailyChecks([c('paneer', false), c('cream', true), c('onion', undefined, { level: 'half' })], MON, 8), ['onion', 'paneer']);
+});
+
+// Replays of the audit's cases: each must ask, or show a shortage, before the second meal.
+test('replay A: paneer for lunch and dinner, Full at the morning check', () => {
+    const paneer = { itemId: 'paneer', active: true, tracking: 'meals', level: 'full', lastCheckedDate: MON, reportedAt: at(MON, '08:00'), uses: [eat(MON, 'lunch'), eat(MON, 'dinner')] };
+    assert.deepEqual(beforeMealChecks([paneer], new Set(), at(MON, '12:00'), TIMES), []); // nothing used yet
+    assert.deepEqual(beforeMealChecks([paneer], new Set(), at(MON, '18:00'), TIMES), [{ itemId: 'paneer', use: eat(MON, 'dinner') }]);
+});
+
+test('replay B1: mushroom bought Sunday, Monday lunch and dinner', () => {
+    const mushroom = { itemId: 'mushroom', active: true, tracking: 'meals', level: 'full', lastCheckedDate: null, reportedAt: at(SUN, '18:00'), uses: [eat(MON, 'lunch'), eat(MON, 'dinner')] };
+    assert.equal(reportCovers(mushroom.reportedAt, mushroom.uses, at(MON, '08:00'), TIMES), true); // not asked in the morning
+    assert.deepEqual(beforeMealChecks([mushroom], new Set(), at(MON, '18:00'), TIMES).map(r => r.itemId), ['mushroom']);
+});
+
+test('replay B2: mushroom bought Sunday, Monday lunch and Tuesday dinner', () => {
+    const uses = [eat(MON, 'lunch'), eat(TUE, 'dinner')];
+    const covered = reportCovers(at(SUN, '18:00'), uses, at(TUE, '08:00'), TIMES);
+    assert.equal(covered, false);
+    const morning = dailyChecks([{ itemId: 'mushroom', active: true, level: 'full', nextCheckDate: '2026-12-20', lastCheckedDate: null, neededOn: TUE, intervalDays: 7, covered }], TUE, 8);
+    assert.deepEqual(morning, ['mushroom']);
+});
+
+test('replay C: chicken not marked when bought; Monday dinner and Tuesday lunch', () => {
+    // Monday 8:00 it is not checked yet; the cook answers Full.
+    const uses = [eat(MON, 'dinner'), eat(TUE, 'lunch')];
+    assert.equal(reportCovers(null, uses, at(MON, '08:00'), TIMES), false);
+    // Tuesday 8:00: Monday's dinner may have used it, so the morning check asks again.
+    const covered = reportCovers(at(MON, '08:00'), uses, at(TUE, '08:00'), TIMES);
+    assert.equal(covered, false);
+    assert.deepEqual(dailyChecks([{ itemId: 'chicken', active: true, level: 'full', nextCheckDate: '2026-12-20', lastCheckedDate: MON, neededOn: TUE, intervalDays: 7, covered }], TUE, 8), ['chicken']);
+});
+
+test('replay D: Monday dinner swapped to chicken curry at noon', () => {
+    const chicken = { itemId: 'chicken', active: true, tracking: 'meals', level: 'unknown', lastCheckedDate: null, reportedAt: null, uses: [eat(MON, 'dinner', 'Chicken curry')] };
+    assert.deepEqual(beforeMealChecks([chicken], new Set(), at(MON, '12:05'), TIMES), [{ itemId: 'chicken', use: eat(MON, 'dinner', 'Chicken curry') }]);
+    assert.deepEqual(upcomingNeeds([{ ...chicken, urgent: false }], at(MON, '12:05'), TIMES).map(r => r.reason), ['unchecked']);
 });

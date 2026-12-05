@@ -5,11 +5,10 @@ import { CheckCircle2, ClipboardCheck } from 'lucide-react';
 import { useLocale } from '@/context/LocaleContext';
 import { Card } from '@/components/ui/Card';
 import { Alert } from '@/components/ui/Field';
-import { reportGroceryLevel } from '@/lib/grocery/actions';
-import { groceryDayLabel, itemName, refreshGroceryView } from '@/lib/grocery/client';
-import type { StockLevel } from '@/lib/grocery/logic';
+import { groceryDayLabel, itemName } from '@/lib/grocery/client';
 import type { GroceryRow, GroceryView } from '@/lib/grocery/types';
 import LevelPicker from './LevelPicker';
+import { useLevelReports } from './useLevelReports';
 
 /**
  * The cook's daily stock check: a short list (menu needs + items due), one
@@ -19,34 +18,11 @@ import LevelPicker from './LevelPicker';
 export default function StockCheckCard({ uid, view }: { uid: string; view: GroceryView }) {
     const { t, locale } = useLocale();
     const [rows] = useState<GroceryRow[]>(() => view.checks);
-    const [done, setDone] = useState<Record<string, StockLevel>>({});
-    const [saving, setSaving] = useState<string | null>(null);
-    const [error, setError] = useState('');
+    const { done, saving, notice, pick } = useLevelReports(uid);
 
     if (rows.length === 0) return null;
     const doneCount = rows.filter(r => done[r.itemId]).length;
     const allDone = doneCount === rows.length;
-
-    const pick = async (row: GroceryRow, level: StockLevel) => {
-        const previous = done[row.itemId];
-        setDone(d => ({ ...d, [row.itemId]: level }));
-        setSaving(row.itemId);
-        setError('');
-        try {
-            const result = await reportGroceryLevel(row.itemId, level);
-            if (!result.ok) throw new Error(result.error);
-            void refreshGroceryView(uid);
-        } catch {
-            setDone(d => {
-                const next = { ...d };
-                if (previous) next[row.itemId] = previous;
-                else delete next[row.itemId];
-                return next;
-            });
-            setError(t('grocery.check.failed', { name: itemName(row, locale) }));
-        }
-        setSaving(null);
-    };
 
     return (
         <Card className="mb-5 p-4 sm:p-5">
@@ -86,7 +62,7 @@ export default function StockCheckCard({ uid, view }: { uid: string; view: Groce
                 })}
             </ul>
 
-            {error && <Alert tone="error" className="mt-3">{error}</Alert>}
+            {notice && <Alert tone={notice.tone === 'error' ? 'error' : 'info'} className="mt-3">{notice.text}</Alert>}
         </Card>
     );
 }

@@ -27,6 +27,18 @@ export type IntervalSource = 'default' | 'learned' | 'pinned';
 export const MIN_INTERVAL_DAYS = 1;
 export const MAX_INTERVAL_DAYS = 30;
 
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner';
+export const MEAL_SLOT_ORDER: readonly MealSlot[] = ['breakfast', 'lunch', 'dinner'];
+
+/** Household-local meal times, "HH:MM". A meal has happened once its time has passed. */
+export interface MealTimes {
+    breakfast: string;
+    lunch: string;
+    dinner: string;
+}
+
+export const DEFAULT_MEAL_TIMES: MealTimes = { breakfast: '09:00', lunch: '13:30', dinner: '20:30' };
+
 export interface GrocerySettings {
     /** How many days of menu (today included) to look at. */
     lookAheadDays: number;
@@ -34,9 +46,22 @@ export interface GrocerySettings {
     dailyCheckCap: number;
     /** Whether intervals adjust themselves from run-outs. */
     learning: boolean;
+    /** When meals happen, so meal items can be asked about again before the next meal. */
+    mealTimes: MealTimes;
 }
 
-export const DEFAULT_SETTINGS: GrocerySettings = { lookAheadDays: 3, dailyCheckCap: 8, learning: true };
+export const DEFAULT_SETTINGS: GrocerySettings = { lookAheadDays: 3, dailyCheckCap: 8, learning: true, mealTimes: DEFAULT_MEAL_TIMES };
+
+const isClock = (x: unknown): x is string => typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
+
+/** Three valid times in order (breakfast, then lunch, then dinner), or the defaults. */
+export function cleanMealTimes(value: unknown): MealTimes {
+    const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    if (isClock(v.breakfast) && isClock(v.lunch) && isClock(v.dinner) && v.breakfast < v.lunch && v.lunch < v.dinner) {
+        return { breakfast: v.breakfast, lunch: v.lunch, dinner: v.dinner };
+    }
+    return { ...DEFAULT_MEAL_TIMES };
+}
 
 export function cleanSettings(value: unknown): GrocerySettings {
     const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
@@ -46,6 +71,7 @@ export function cleanSettings(value: unknown): GrocerySettings {
         lookAheadDays: int(v.lookAheadDays, 1, 7, DEFAULT_SETTINGS.lookAheadDays),
         dailyCheckCap: int(v.dailyCheckCap, 3, 20, DEFAULT_SETTINGS.dailyCheckCap),
         learning: typeof v.learning === 'boolean' ? v.learning : DEFAULT_SETTINGS.learning,
+        mealTimes: cleanMealTimes(v.mealTimes),
     };
 }
 
@@ -177,12 +203,19 @@ export interface CheckCandidate {
     neededOn: string | null;
     /** Shorter intervals run out faster, so they are asked first among equals. */
     intervalDays: number;
+    /**
+     * Meal items only: whether the last report still covers the next planned
+     * use (see `reportCovers`). Staples leave it out and go by level.
+     */
+    covered?: boolean;
 }
 
 /**
  * The cook's list for today, most urgent first, at most `cap` items:
  * - due by interval (next check today or earlier), or
- * - needed by the menu soon while its level is unknown or below Full.
+ * - needed by the menu soon while it is unsure: a staple whose level is
+ *   unknown or below Full, or a meal item whose last report no longer covers
+ *   its next use (a Full answer doesn't last through a meal that used it).
  * Items already checked today, and Empty items waiting to be bought, are skipped.
  * Order: needed soonest, lowest level, fastest-running (shortest interval), most overdue.
  */
@@ -190,7 +223,8 @@ export function dailyChecks(candidates: CheckCandidate[], today: string, cap: nu
     const picked = candidates.filter(c => {
         if (!c.active || c.lastCheckedDate === today || c.level === 'empty') return false;
         const due = c.nextCheckDate <= today;
-        const neededAndUnsure = c.neededOn !== null && c.level !== 'full';
+        const unsure = c.covered === undefined ? c.level !== 'full' : !c.covered;
+        const neededAndUnsure = c.neededOn !== null && unsure;
         return due || neededAndUnsure;
     });
     picked.sort((a, b) =>
@@ -356,4 +390,148 @@ export function pendingChecks(
         const item = items.get(id);
         return !!item && item.active && item.lastCheckedDate !== today;
     });
+}
+
+/* ─── Meals: asking again before the next meal ───────────────────────── */
+
+/**
+ * How an item is kept. Staples (atta, dal, oil) are used a little in most
+ * meals, so a level is enough. Meal items (paneer, chicken, mushroom) are
+ * mostly used up by one or two named meals, so a report only counts until the
+ * next meal that uses them has happened.
+ */
+export type Tracking = 'level' | 'meals';
+
+/** One planned meal that uses an item. */
+export interface MealUse {
+    date: string;
+    slot: MealSlot;
+    dish: string;
+}
+
+/** A household-local moment, "YYYY-MM-DDTHH:MM", that sorts as a string. */
+export function momentOf(date: string, minutes: number): string {
+    const m = Math.max(0, Math.min(24 * 60 - 1, Math.floor(minutes)));
+    return `${date}T${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+export function mealMoment(use: { date: string; slot: MealSlot }, times: MealTimes): string {
+    return `${use.date}T${times[use.slot]}`;
+}
+
+const byMealTime = (times: MealTimes) => (a: MealUse, b: MealUse) =>
+    mealMoment(a, times).localeCompare(mealMoment(b, times)) || a.dish.localeCompare(b.dish);
+
+/** The next planned use whose meal time hasn't come yet. */
+export function nextUse(uses: MealUse[], now: string, times: MealTimes): MealUse | null {
+    return [...uses].sort(byMealTime(times)).find(u => mealMoment(u, times) > now) ?? null;
+}
+
+/**
+ * Whether a meal item's last report (or purchase), made at `reportedAt`,
+ * still covers its next use. It stops covering once a meal that uses the item
+ * has happened after the report: that meal may have used all of it. A report
+ * from before yesterday no longer counts either (it goes off, and the menu is
+ * only looked at from yesterday). `uses` must include yesterday's.
+ */
+export function reportCovers(reportedAt: string | null, uses: MealUse[], now: string, times: MealTimes): boolean {
+    if (!reportedAt) return false;
+    if (reportedAt.slice(0, 10) < addDays(now.slice(0, 10), -1)) return false;
+    return !uses.some(u => {
+        const m = mealMoment(u, times);
+        return m > reportedAt && m <= now;
+    });
+}
+
+/** Most rows asked about before one meal; meal items come first. */
+export const MAX_BEFORE_MEAL = 4;
+
+export interface BeforeMealCandidate {
+    itemId: string;
+    active: boolean;
+    tracking: Tracking;
+    level: ItemLevel;
+    lastCheckedDate: string | null;
+    /** When the level was last reported or bought (`momentOf`), or null. */
+    reportedAt: string | null;
+    uses: MealUse[];
+}
+
+/**
+ * What to ask about before today's remaining meals. Worked out live, not
+ * saved, so a dish added to today's menu at noon is asked about the same day.
+ * - Meal items: the last report no longer covers the next use.
+ * - Staples: nobody has ever reported them (a new need, usually a menu change).
+ * Empty items (already on the shopping list), untracked items and items still
+ * waiting in the morning check are left out. Each row names the meal.
+ */
+export function beforeMealChecks(
+    candidates: BeforeMealCandidate[],
+    morningPending: ReadonlySet<string>,
+    now: string,
+    times: MealTimes,
+): { itemId: string; use: MealUse }[] {
+    const today = now.slice(0, 10);
+    const rows = candidates.flatMap(c => {
+        if (!c.active || c.level === 'empty' || morningPending.has(c.itemId)) return [];
+        const use = nextUse(c.uses, now, times);
+        if (!use || use.date !== today) return [];
+        const unsure = c.tracking === 'meals'
+            ? !reportCovers(c.reportedAt, c.uses, now, times)
+            : c.level === 'unknown' && c.lastCheckedDate === null;
+        return unsure ? [{ itemId: c.itemId, use, meal: c.tracking === 'meals' ? 0 : 1 }] : [];
+    });
+    rows.sort((a, b) => byMealTime(times)(a.use, b.use) || a.meal - b.meal || a.itemId.localeCompare(b.itemId));
+    const perMeal = new Map<string, number>();
+    return rows
+        .filter(r => {
+            const key = mealMoment(r.use, times);
+            const n = (perMeal.get(key) ?? 0) + 1;
+            perMeal.set(key, n);
+            return n <= MAX_BEFORE_MEAL;
+        })
+        .map(({ itemId, use }) => ({ itemId, use }));
+}
+
+export type UpcomingReason = 'urgent' | 'out' | 'low' | 'unchecked';
+const REASON_RANK: Record<UpcomingReason, number> = { urgent: 0, out: 1, low: 2, unchecked: 3 };
+
+export interface UpcomingCandidate {
+    itemId: string;
+    active: boolean;
+    tracking: Tracking;
+    level: ItemLevel;
+    /** The cook asked for it urgently, for a meal on this date or later. */
+    urgent: boolean;
+    uses: MealUse[];
+}
+
+/**
+ * Items the coming meals need that are out, low, asked for urgently, or (meal
+ * items only) never checked: what the owner should see first on the shopping
+ * list, with the meal each one is for. Unchecked staples are left to the
+ * cook's checks, or a new household would see its whole pantry here.
+ * Urgent first, then by meal time.
+ */
+export function upcomingNeeds(
+    candidates: UpcomingCandidate[],
+    now: string,
+    times: MealTimes,
+): { itemId: string; use: MealUse; reason: UpcomingReason }[] {
+    const rows = candidates.flatMap(c => {
+        if (!c.active) return [];
+        const use = nextUse(c.uses, now, times);
+        if (!use) return [];
+        const reason: UpcomingReason | null = c.urgent ? 'urgent'
+            : c.level === 'empty' ? 'out'
+            : c.level === 'quarter' ? 'low'
+            : c.level === 'unknown' && c.tracking === 'meals' ? 'unchecked'
+            : null;
+        return reason ? [{ itemId: c.itemId, use, reason }] : [];
+    });
+    return rows.sort((a, b) =>
+        Number(b.reason === 'urgent') - Number(a.reason === 'urgent')
+        || byMealTime(times)(a.use, b.use)
+        || REASON_RANK[a.reason] - REASON_RANK[b.reason]
+        || a.itemId.localeCompare(b.itemId));
 }

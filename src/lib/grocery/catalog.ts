@@ -26,6 +26,18 @@ export interface CatalogItem {
     intervalDays: number;
     /** Other spellings and words people use: pyaz, kanda, onions. */
     aliases: string[];
+    /**
+     * 'meals' for items one or two meals use up (paneer, chicken), which are
+     * asked about again before the next meal; 'level' for staples.
+     */
+    tracking: 'level' | 'meals';
+}
+
+/** Built-in meal items: mostly used up by one or two named meals. */
+export const MEAL_ITEM_IDS: ReadonlySet<string> = new Set(['paneer', 'mushroom', 'chicken', 'fish', 'mutton', 'cream']);
+
+export function defaultTracking(id: string): 'level' | 'meals' {
+    return MEAL_ITEM_IDS.has(id) ? 'meals' : 'level';
 }
 
 type Row = [id: string, en: string, hi: string, or: string, category: Category, intervalDays: number, aliases: string];
@@ -143,6 +155,7 @@ export const DEFAULT_CATALOG: CatalogItem[] = ROWS.map(([id, en, hi, or, categor
     category,
     intervalDays,
     aliases: aliases.split(',').map(a => a.trim()).filter(Boolean),
+    tracking: defaultTracking(id),
 }));
 
 /** Every name and spelling an item is known by, for matching typed words. */

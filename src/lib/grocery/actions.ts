@@ -17,6 +17,7 @@ import {
     getCatalogRows,
     markItem,
     parseGroceryNote,
+    reportShort,
     reportStock,
     restockItems,
     saveCatalogItem,
@@ -34,10 +35,20 @@ export async function getGroceryCatalog(): Promise<CatalogRow[] | null> {
     return getCatalogRows();
 }
 
+/**
+ * Sent with a report so it is safe: `opId` is one id per tap (a retry is saved
+ * once), `levelAtMs` is the item's level time as the screen showed it (a
+ * stale answer is refused with 'changed' instead of overwriting a newer one).
+ */
+export interface ReportOptions {
+    opId?: string;
+    levelAtMs?: number | null;
+}
+
 /** Anyone in the household: mark an item Out of stock ('empty') or Full ('full'). */
-export async function markGroceryItem(itemId: string, level: string): Promise<GroceryResult<MarkedItem>> {
+export async function markGroceryItem(itemId: string, level: string, options?: ReportOptions): Promise<GroceryResult<MarkedItem>> {
     const user = await getSessionUser();
-    return user ? markItem(user, itemId, level) : noSession;
+    return user ? markItem(user, itemId, level, new Date(), options) : noSession;
 }
 
 /** Anyone in the household: add an item that isn't listed yet, with its status. */
@@ -47,15 +58,28 @@ export async function addGroceryItem(name: string, level: string): Promise<Groce
 }
 
 /** Cook: how much of an item is left (full, half, quarter, empty). */
-export async function reportGroceryLevel(itemId: string, level: string): Promise<GroceryResult> {
+export async function reportGroceryLevel(itemId: string, level: string, options?: ReportOptions): Promise<GroceryResult<{ levelAtMs: number | null }>> {
     const user = await getSessionUser();
-    return user ? reportStock(user, itemId, level) : noSession;
+    return user ? reportStock(user, itemId, level, new Date(), options) : noSession;
+}
+
+/** Cook, or an owner with no cook: an item is out or not enough for a meal, maybe needed urgently. */
+export async function reportGroceryShort(input: {
+    itemId: string;
+    level: 'empty' | 'quarter';
+    date: string;
+    slot: 'breakfast' | 'lunch' | 'dinner';
+    urgent: boolean;
+    opId?: string;
+}): Promise<GroceryResult<MarkedItem>> {
+    const user = await getSessionUser();
+    return user ? reportShort(user, input) : noSession;
 }
 
 /** Members: Bought. Cook: Groceries arrived. */
-export async function markGroceriesRestocked(itemIds: string[]): Promise<GroceryResult> {
+export async function markGroceriesRestocked(itemIds: string[], options?: { opId?: string }): Promise<GroceryResult> {
     const user = await getSessionUser();
-    return user ? restockItems(user, itemIds) : noSession;
+    return user ? restockItems(user, itemIds, new Date(), options) : noSession;
 }
 
 /** Cook or owner: stop asking about an item (or start again). */
@@ -77,7 +101,12 @@ export async function saveGroceryNoteItems(items: NoteItem[]): Promise<GroceryRe
 }
 
 /** Owner: look-ahead days, daily limit, learning on or off. */
-export async function saveGrocerySettings(settings: { lookAheadDays: number; dailyCheckCap: number; learning: boolean }): Promise<GroceryResult> {
+export async function saveGrocerySettings(settings: {
+    lookAheadDays: number;
+    dailyCheckCap: number;
+    learning: boolean;
+    mealTimes: { breakfast: string; lunch: string; dinner: string };
+}): Promise<GroceryResult> {
     const user = await getSessionUser();
     return user ? updateGrocerySettings(user, settings) : noSession;
 }

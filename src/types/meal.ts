@@ -113,6 +113,8 @@ export type NotificationType =
   | 'responsibility_changed'
   | 'responsibility_bulk_changed'
   | 'grocery_out'
+  /** A meal item out or not enough for a named meal: payload item, dish, level, urgent (1/0). */
+  | 'grocery_short'
   /** Milkbasket auto-order (owner only): payload.kind is 'review', 'added' or 'failed'. */
   | 'milkbasket';
 
