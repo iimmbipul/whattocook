@@ -108,7 +108,8 @@ function chefFor(meal: MealDocument, session: RatingSession): string | null {
 /** Account IDs with when each one joined, or null when that isn't recorded. */
 type People = Map<string, Date | null>;
 
-function joinDate(account: DocumentData | undefined): Date | null {
+/** When an account joined (`createdAt`), or null when that isn't recorded. Also used by the food log. */
+export function joinDate(account: DocumentData | undefined): Date | null {
     const value: unknown = account?.createdAt;
     if (value instanceof Timestamp) return value.toDate();
     const seconds = value && typeof value === 'object' ? (value as { seconds?: unknown }).seconds : undefined;

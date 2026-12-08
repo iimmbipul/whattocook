@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/ratings.test.mjs tests/grocery.test.mjs tests/milkbasket.test.mjs tests/googleSignIn.test.mjs tests/platform.test.mjs tests/mealSlots.test.mjs tests/planDays.test.mjs tests/mealDays.test.mjs tests/onboarding.test.mjs tests/signOut.test.mjs tests/loginId.test.mjs tests/swapRules.test.mjs"
+    "test": "node --test tests/ratings.test.mjs tests/grocery.test.mjs tests/milkbasket.test.mjs tests/googleSignIn.test.mjs tests/platform.test.mjs tests/mealSlots.test.mjs tests/planDays.test.mjs tests/mealDays.test.mjs tests/onboarding.test.mjs tests/signOut.test.mjs tests/loginId.test.mjs tests/swapRules.test.mjs tests/consumption.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.147",

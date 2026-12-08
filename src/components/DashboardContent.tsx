@@ -21,6 +21,7 @@ import GroceryToday from './grocery/GroceryToday';
 import CookMenuGate from './grocery/CookMenuGate';
 import MealGroceryStrip from './grocery/MealGroceryStrip';
 import { refreshGroceryView } from '@/lib/grocery/client';
+import { savePlanSnapshotsDaily } from '@/lib/consumption/client';
 import { addDays, format, isSameDay } from 'date-fns';
 import { useLocale } from '@/context/LocaleContext';
 import {
@@ -145,6 +146,15 @@ export default function DashboardContent() {
             fetchMealsOnce(householdId, dates, ds => getMealsByDates(ds, householdId))
                 .catch(error => console.error("Error prefetching meals:", error));
         }, 300);
+        return () => window.clearTimeout(timer);
+    }, [householdId, mealsLoading]);
+
+    // Once a day per device, after the day on screen has loaded: save the
+    // dishes of past days that have no plan snapshot yet, so the food
+    // analysis counts what was really planned even if the plan changes later.
+    useEffect(() => {
+        if (!householdId || mealsLoading) return;
+        const timer = window.setTimeout(() => savePlanSnapshotsDaily(householdId), 2000);
         return () => window.clearTimeout(timer);
     }, [householdId, mealsLoading]);
 

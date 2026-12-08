@@ -6,8 +6,10 @@ import { getUserMeals } from '@/lib/firestore';
 import { MealItem } from '@/types/meal';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { addDays, format } from 'date-fns';
+import { format } from 'date-fns';
 import { ChefHat, Leaf, UtensilsCrossed } from 'lucide-react';
+import { addDays, localTime } from '@/lib/ratings/logic';
+import WhatIAte from '@/components/plates/WhatIAte';
 import { useLocale } from '@/context/LocaleContext';
 import { Card, EmptyState } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -23,15 +25,13 @@ type MealFilter = 'All' | 'Breakfast' | 'Lunch' | 'Dinner';
 const MEAL_ORDER: Record<string, number> = { Breakfast: 0, Lunch: 1, Dinner: 2 };
 const MEAL_ICON: Record<string, string> = { Breakfast: '☕', Lunch: '🥗', Dinner: '🍲' };
 
-const localDay = (d: Date) => format(d, 'yyyy-MM-dd');
-
 export default function MyPlatesPage() {
     const { user, loading } = useAuth();
     const router = useRouter();
     const { t } = useLocale();
     const [data, setData] = useState<{ assigned: Entry[]; attending: Entry[] } | null>(null);
     const [dataLoading, setDataLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState<'assigned' | 'attending'>('attending');
+    const [activeTab, setActiveTab] = useState<'assigned' | 'attending' | 'eaten'>('attending');
     const [filterType, setFilterType] = useState<MealFilter>('All');
     const [showEarlier, setShowEarlier] = useState(false);
 
@@ -57,8 +57,9 @@ export default function MyPlatesPage() {
     const items = (activeTab === 'attending' ? data?.attending : data?.assigned) ?? [];
     const filtered = filterType === 'All' ? items : items.filter(item => item.mealType === filterType);
 
-    const todayStr = localDay(new Date());
-    const tomorrowStr = localDay(addDays(new Date(), 1));
+    // Plan days are India-time dates, the same as meal ratings and corrections.
+    const todayStr = localTime(new Date()).date;
+    const tomorrowStr = addDays(todayStr, 1);
     const upcoming = filtered.filter(i => i.date >= todayStr);
     const earlier = filtered.filter(i => i.date < todayStr);
     const visible = showEarlier ? [...earlier, ...upcoming] : upcoming;
@@ -93,10 +94,11 @@ export default function MyPlatesPage() {
                         options={[
                             { value: 'attending', label: t('myPlates.eatingTab') },
                             { value: 'assigned', label: t('myPlates.cookingTab') },
+                            { value: 'eaten', label: t('whatIAte.tab') },
                         ]}
                     />
                 ) : <span />}
-                <Segmented
+                {activeTab !== 'eaten' && <Segmented
                     label={t('myPlates.filterLabel')}
                     size="sm"
                     value={filterType}
@@ -107,11 +109,13 @@ export default function MyPlatesPage() {
                         { value: 'Lunch', label: t('mealCard.lunch') },
                         { value: 'Dinner', label: t('mealCard.dinner') },
                     ]}
-                />
+                />}
             </div>
 
             <CookMenuGate>
-            {isLoading ? (
+            {activeTab === 'eaten' && canCook ? (
+                <WhatIAte />
+            ) : isLoading ? (
                 <div className="space-y-4" aria-busy="true" aria-label={t('common.loading')}>
                     {[0, 1, 2].map(i => (
                         <div key={i}>

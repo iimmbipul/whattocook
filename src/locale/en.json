@@ -386,6 +386,33 @@
         "today": "Today",
         "tomorrow": "Tomorrow"
     },
+    "whatIAte": {
+        "tab": "What I ate",
+        "intro": "Past meals count as eaten from your plan, unless you marked Skipping. If a meal was different, tap it to correct it. You can correct today and the 14 days before it.",
+        "nothingPlanned": "Nothing planned",
+        "state": {
+            "from_plan": "From plan",
+            "skipping": "Skipping",
+            "not_set": "Unknown",
+            "ate": "Ate it",
+            "half": "Ate half",
+            "skipped": "Skipped",
+            "elsewhere": "Ate something else"
+        },
+        "hint": {
+            "ate": "One serving of this dish",
+            "half": "Half a serving",
+            "skipped": "I didn't eat this meal",
+            "elsewhere": "I ate, but not this dish"
+        },
+        "optionsLabel": "What did you eat?",
+        "clear": "Undo correction",
+        "clearHint": "Back to “{{state}}”",
+        "saved": "{{meal}}: {{state}}",
+        "saveError": "Couldn't save. Please try again.",
+        "loadError": "Couldn't load your meals.",
+        "empty": "No meals to show yet."
+    },
     "mealImage": {
         "photoBy": "Photo by",
         "photosBy": "Food photos by",

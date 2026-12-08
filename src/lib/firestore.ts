@@ -8,6 +8,8 @@ import { canEditMeal, getTodayDate } from './permissions';
 import { getHouseholdMemberIds, resetHouseholdResponsibilities as resetResponsibilitiesFor } from './server/household';
 import { getSessionUser } from './server/currentUser';
 import { recordAdminAction } from './server/audit';
+import { bumpFoodLogVersion } from './server/foodLog';
+import { localTime } from './ratings/logic';
 import { dayTotalCalories, emptyMeal, isPlannedMeal, weekdayOf } from './mealSlots';
 import { asMonthlyDay, changesForDate, isMonthlyDayId, mergeDays, upcomingDates } from './mealDays';
 import {
@@ -499,11 +501,15 @@ export async function toggleMealAttendance(
             }
         }
 
-        // The notification and the calendar sync are independent; run them in
-        // parallel. Attendance toggles can hand off / restore a chef assignment
-        // (see reassignSkippedSlot) — that has already been written above — so
-        // the sync reflects the current owner of the slot.
+        // The notification, the calendar sync and the food log are independent;
+        // run them in parallel. Attendance toggles can hand off / restore a chef
+        // assignment (see reassignSkippedSlot) — that has already been written
+        // above — so the sync reflects the current owner of the slot. A skip
+        // changes what the food analysis counts, so the person's food log
+        // version goes up; the skip itself is saved even if that fails.
         await Promise.all([
+            bumpFoodLogVersion(householdId, userId).catch(err =>
+                console.warn('[toggleMealAttendance] food log version not bumped:', err)),
             actor
                 ? createNotification(householdId, {
                     type: isSkipping ? 'meal_skipped' : 'meal_unskipped',
@@ -1242,8 +1248,8 @@ export async function getUserMeals(userId: string, householdId?: string): Promis
         assigned.sort(sortFn);
         attending.sort(sortFn);
 
-        // Filter out past cooking duties
-        const todayStr = new Date().toISOString().split('T')[0];
+        // Filter out past cooking duties (today in India time, like the rest of My Plates)
+        const todayStr = localTime(new Date()).date;
         const futureAssigned = assigned.filter(item => item.date >= todayStr);
 
         return { assigned: futureAssigned, attending };
