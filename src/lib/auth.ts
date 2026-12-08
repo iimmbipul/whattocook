@@ -8,6 +8,7 @@ import { generate30DayPlan } from './ai';
 import { householdDaysFromPlan, type PlanDay } from './planDays';
 import { chefsOf, mergeDays } from './mealDays';
 import { resetHouseholdResponsibilities, clearMemberAssignments } from './server/household';
+import { deleteFoodLog } from './server/foodLog';
 import { verifyGoogleIdentityToken } from './server/idToken';
 import { dummyVerify, hashSecret, temporaryPassword, verifySecret } from './server/password';
 import { claimData, claimsOf, isLoginClaimed, loginClaimRef, releaseLoginClaims } from './server/loginClaims';
@@ -958,6 +959,11 @@ export async function removeHouseholdMember(
         // Their phone number (and email) can sign up again.
         await releaseLoginClaims(memberUid, memberSnap.data());
         await clearMemberAssignments(currentUser.uid, memberUid);
+        // Their meal corrections are theirs alone; they leave with them.
+        if (memberRole === 'member') {
+            await deleteFoodLog(currentUser.uid, memberUid).catch(err =>
+                console.error('Error deleting a removed member\'s food log:', err));
+        }
         await recordHouseEvent('member_removed', { uid: memberUid, role: memberRole, householdId: currentUser.uid }, actorFromUser(currentUser));
 
         return { success: true };
