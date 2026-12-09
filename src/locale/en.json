@@ -141,7 +141,8 @@
         "you": "you",
         "add": "Add {{meal}}",
         "addShort": "Add",
-        "notPlanned": "Not planned yet"
+        "notPlanned": "Not planned yet",
+        "fromMasterMenu": "Protein, carbs, fat and fiber from the master menu"
     },
     "attendingModal": {
         "title": "Cooking for",
@@ -384,11 +385,12 @@
         "countMeals": "{{count}} meals",
         "countTasks": "{{count}} duties",
         "today": "Today",
-        "tomorrow": "Tomorrow"
+        "tomorrow": "Tomorrow",
+        "foodAnalysis": "Food analysis"
     },
     "whatIAte": {
         "tab": "What I ate",
-        "intro": "Past meals count as eaten from your plan, unless you marked Skipping. If a meal was different, tap it to correct it. You can correct today and the 14 days before it.",
+        "intro": "Past meals count as eaten from your plan, unless you marked Skipping. If a meal was different, tap it to correct it, and add any snacks or extras. You can change today and the 14 days before it.",
         "nothingPlanned": "Nothing planned",
         "state": {
             "from_plan": "From plan",
@@ -411,7 +413,46 @@
         "saved": "{{meal}}: {{state}}",
         "saveError": "Couldn't save. Please try again.",
         "loadError": "Couldn't load your meals.",
-        "empty": "No meals to show yet."
+        "empty": "No meals to show yet.",
+        "time": {
+            "label": "When did you eat? (optional)",
+            "hint": "Set it first, then choose what you ate.",
+            "short": "Time (optional)"
+        },
+        "snack": {
+            "add": "Add a snack or extra",
+            "title": "Add a snack or extra",
+            "addButton": "Add",
+            "added": "Added {{name}}",
+            "removed": "Removed {{name}}",
+            "remove": "Remove {{name}}",
+            "other": "Other snack",
+            "half": "Half",
+            "full1": "One serving",
+            "unknownValues": "values unknown",
+            "full": "Up to {{max}} snacks and extras a day",
+            "fullError": "This day already has as many snacks and extras as it can hold.",
+            "sourceLabel": "Where it’s from",
+            "source": {
+                "catalog": "Snack list",
+                "menu": "From the menu",
+                "other": "Something else"
+            },
+            "nameLabel": "What was it? (optional)",
+            "namePlaceholder": "e.g. samosa at work",
+            "otherHint": "It counts as eaten with unknown values, so this day’s totals won’t be counted.",
+            "loadError": "Couldn’t load the snack list.",
+            "search": "Search",
+            "noneCatalog": "No snacks match.",
+            "noneMenu": "No dishes match.",
+            "portion": "How much"
+        },
+        "reminder": {
+            "title": "Check what you ate this week",
+            "body": "Optional: meals you don’t correct count as planned.",
+            "later": "Not now",
+            "check": "Check now"
+        }
     },
     "mealImage": {
         "photoBy": "Photo by",
@@ -1074,5 +1115,395 @@
             "wrong": "That isn’t your current password.",
             "failed": "Couldn’t change the password. Please try again."
         }
+    },
+    "foodProfile": {
+        "title": "My food profile",
+        "description": "Private to you, and every field is optional. It sets the targets in your food analysis.",
+        "openAnalysis": "My food analysis",
+        "loadError": "Couldn’t load your food profile.",
+        "birthYear": "Birth year",
+        "sex": "Sex",
+        "sexOption": {
+            "female": "Female",
+            "male": "Male",
+            "unspecified": "Prefer not to say"
+        },
+        "height": "Height (cm)",
+        "weight": "Weight (kg)",
+        "activity": "Activity",
+        "activityOption": {
+            "sitting": "Mostly sitting",
+            "light": "Light",
+            "moderate": "Moderate",
+            "very": "Very active"
+        },
+        "goal": "Goal",
+        "goalOption": {
+            "lose": "Lose weight",
+            "maintain": "Maintain",
+            "gain": "Gain weight",
+            "muscle": "Build muscle"
+        },
+        "diet": "Personal diet",
+        "dietOption": {
+            "household": "Same as the household",
+            "vegetarian": "Vegetarian",
+            "eggetarian": "Eggetarian",
+            "vegan": "Vegan"
+        },
+        "dietHint": "Food suggestions follow it.",
+        "allergies": "Allergies",
+        "allergiesHint": "Suggestions never name a food that contains one.",
+        "allergen": {
+            "peanuts": "Peanuts",
+            "tree_nuts": "Tree nuts",
+            "dairy": "Dairy",
+            "gluten": "Gluten",
+            "soy": "Soy",
+            "egg": "Egg",
+            "sesame": "Sesame",
+            "shellfish": "Shellfish"
+        },
+        "notGiven": "Not given",
+        "targetsTitle": "Daily targets",
+        "targetsHint": "Worked out from your profile. Type a number to use your own target instead.",
+        "target": {
+            "kcal": "Calories (kcal)",
+            "protein_g": "Protein (g)",
+            "carbs_g": "Carbs (g)",
+            "fat_g": "Fat (g)",
+            "fiber_g": "Fiber (g)"
+        },
+        "source": {
+            "typed": "Your target",
+            "worked_out": "Worked out",
+            "approximate": "approximate",
+            "missing": "No target yet"
+        },
+        "needs": "Add your {{fields}} to see this target.",
+        "field": {
+            "birth_year": "birth year",
+            "sex": "sex",
+            "height_cm": "height",
+            "weight_kg": "weight",
+            "activity": "activity",
+            "goal": "goal",
+            "diet": "diet",
+            "allergies": "allergies"
+        },
+        "under18": "Under 18, your analysis shows what you ate, without targets.",
+        "pregnancy": "These targets don’t cover pregnancy or breastfeeding.",
+        "how": {
+            "title": "How this was worked out",
+            "kcalTyped": "Calories: you typed {{kcal}} kcal.",
+            "resting": "Resting energy (Mifflin-St Jeor): 10 × {{weight}} kg + 6.25 × {{height}} cm − 5 × {{age}} years, adjusted for sex = {{resting}} kcal.",
+            "midpoint": "Sex isn’t given, so the midpoint of the female and male values is used and the targets are approximate.",
+            "activity": "× {{factor}} for activity ({{activity}}).",
+            "goal": "× {{factor}} for your goal ({{goal}}).",
+            "floor": "Raised to the {{min}} kcal minimum.",
+            "kcalResult": "Calories: {{kcal}} kcal a day, rounded to the nearest 10.",
+            "proteinTyped": "Protein: you typed {{protein}} g.",
+            "protein": "Protein: {{perKg}} g per kg × {{weight}} kg = {{protein}} g.",
+            "fat": "Fat: {{share}}% of calories, at 9 kcal per gram.",
+            "carbs": "Carbs: the calories left after protein and fat, at 4 kcal per gram.",
+            "fiber": "Fiber: {{perThousand}} g per 1,000 kcal.",
+            "micros": "Iron, calcium and the other micronutrients: ICMR-NIN 2020 values for adults.",
+            "sources": "Resting energy by Mifflin-St Jeor; protein, fiber and micronutrients from ICMR-NIN 2020.",
+            "guide": "A guide, not medical advice"
+        },
+        "save": "Save profile",
+        "saving": "Saving…",
+        "saved": "Saved. Your next analysis uses these targets.",
+        "saveError": "Couldn’t save. Please try again.",
+        "checkField": "Check the highlighted value.",
+        "range": "Enter a number from {{min}} to {{max}}.",
+        "settingSaved": "Saved.",
+        "share": {
+            "title": "Share with the owner",
+            "description": "The household owner can see your analysis numbers. Never your profile, targets or AI insights.",
+            "private": "Only me",
+            "shared": "Share"
+        },
+        "reminder": {
+            "title": "Weekly reminder",
+            "description": "A card on your dashboard, once a week, to check what you ate. Corrections stay optional.",
+            "off": "Off",
+            "weekly": "Weekly"
+        },
+        "delete": {
+            "button": "Delete my food data",
+            "hint": "Your profile, targets, meal corrections, snacks and saved analyses.",
+            "title": "Delete your food data?",
+            "message": "This deletes your food profile, targets, meal corrections, snacks and saved analyses. It can’t be undone. Your household’s meal plan isn’t affected.",
+            "confirm": "Delete",
+            "done": "Your food data was deleted.",
+            "error": "Couldn’t delete your food data. Please try again."
+        }
+    },
+    "analysis": {
+        "title": "Food analysis",
+        "subtitle": "What you ate, from your plan and your corrections.",
+        "someoneElse": "{{name}} · {{range}}",
+        "member": "Member",
+        "whose": "Whose analysis",
+        "me": "Me",
+        "rangeText": "{{from}} to {{to}}",
+        "cookTitle": "Food analysis is for people who eat from the plan",
+        "cookBody": "Owners and members see what they ate here.",
+        "error": {
+            "invalid": "That period can’t be used. Choose up to 90 days, ending yesterday at the latest.",
+            "not-shared": "This analysis isn’t shared with you any more.",
+            "failed": "Couldn’t load the analysis. Please try again."
+        },
+        "controls": {
+            "period": "Period",
+            "custom": "Custom",
+            "days": "{{count}} days",
+            "from": "From",
+            "to": "To",
+            "problem": {
+                "dates": "Choose both dates.",
+                "order": "The start date must come before the end date.",
+                "future": "The period must end yesterday at the latest.",
+                "long": "Choose up to {{max}} days."
+            },
+            "leaveOut": "Leave out",
+            "leaveOutHint": "Days you were travelling or ate out, so they don’t count.",
+            "dateToLeaveOut": "Date to leave out",
+            "addDate": "Add a date",
+            "leftOutDates": "Left-out dates",
+            "removeDate": "Count {{date}} again",
+            "update": "Update analysis",
+            "updating": "Updating…"
+        },
+        "coverage": {
+            "days": "{{count}} days",
+            "daysOne": "1 day",
+            "leftOut": "{{count}} left out",
+            "beforeJoin": "{{count}} before joining",
+            "counted": "{{count}} counted",
+            "fromPlan": "{{count}} meals from the plan",
+            "fromPlanOne": "1 meal from the plan",
+            "corrected": "{{count}} corrected",
+            "skipped": "{{count}} skipped",
+            "unknown": "{{count}} unknown",
+            "snacks": "{{count}} snacks and extras",
+            "snacksOne": "1 snack or extra",
+            "note": "Meals that weren’t corrected count as planned.",
+            "correctLink": "Correct the last 14 days in What I ate",
+            "byNutrient": "Coverage for each nutrient",
+            "mealsWithValues": "Eaten meals with a value",
+            "daysWithTotal": "Days with a total"
+        },
+        "ofCount": "{{part}} of {{whole}}",
+        "table": {
+            "nutrient": "Nutrient",
+            "average": "A day",
+            "target": "Target",
+            "difference": "Difference",
+            "days": "Days",
+            "max": "max"
+        },
+        "nutrient": {
+            "kcal": "Calories",
+            "protein_g": "Protein",
+            "carbs_g": "Carbs",
+            "fat_g": "Fat",
+            "fiber_g": "Fiber",
+            "sugar_g": "Sugar",
+            "sodium_mg": "Sodium",
+            "iron_mg": "Iron",
+            "calcium_mg": "Calcium",
+            "potassium_mg": "Potassium",
+            "magnesium_mg": "Magnesium",
+            "vitamin_b12_mcg": "Vitamin B12",
+            "vitamin_d_mcg": "Vitamin D",
+            "vitamin_c_mg": "Vitamin C",
+            "folate_mcg": "Folate",
+            "zinc_mg": "Zinc"
+        },
+        "slot": {
+            "breakfast": "Breakfast",
+            "lunch": "Lunch",
+            "dinner": "Dinner",
+            "snack": "Snacks and extras"
+        },
+        "confidence": {
+            "medium": "Medium confidence",
+            "low": "Low confidence"
+        },
+        "estimate": "estimate",
+        "notTracked": "Not tracked yet",
+        "card": {
+            "perDay": "a day",
+            "overDays": "over {{count}} days",
+            "overDaysOne": "over 1 day",
+            "notEnough": "Not enough days with known totals yet ({{days}} of {{needed}}).",
+            "noValues": "No values for this yet.",
+            "target": "Target {{value}}",
+            "yourTarget": "Your target {{value}}",
+            "limit": "Limit {{value}}",
+            "approximate": "approximate",
+            "percentOfTarget": "{{percent}}% of target",
+            "addDetails": "Add your {{fields}} to see a target.",
+            "addTarget": "Add your details to see a target.",
+            "change": "{{change}} a day vs the {{days}} days before",
+            "nothingEarlier": "Nothing earlier to compare.",
+            "notEnoughEarlier": "Not enough earlier days to compare."
+        },
+        "empty": {
+            "beforeJoin": "Nothing to count yet: this period is before joining",
+            "allLeftOut": "Every day in this period is left out",
+            "nothing": "No days to count in this period",
+            "body": "Try another period, or leave out fewer days."
+        },
+        "chart": {
+            "target": "Target {{value}}",
+            "leftOut": "Left out or before joining",
+            "showTable": "Show as a table",
+            "day": "Day",
+            "aria": "{{nutrient}} each day. Days without a known total are gaps.",
+            "status": {
+                "known": "Known",
+                "excluded": "Left out",
+                "before_join": "Before joining",
+                "all_skipped": "All meals skipped: not counted",
+                "incomplete": "A meal isn’t known: not counted",
+                "missing_value": "A meal has no value: not counted"
+            }
+        },
+        "byMeal": "By meal",
+        "perMeal": "{{value}} a meal · {{meals}} meals",
+        "topDishes": "Dishes that gave the most",
+        "contribution": "{{value}} · {{percent}}%",
+        "highest": "Highest days",
+        "lowest": "Lowest days",
+        "highLowNeeds": "Highest and lowest days show from {{needed}} days with known totals.",
+        "weekOf": "Week of {{date}}",
+        "times": "{{count}} times",
+        "timesOne": "once",
+        "under18": "Under 18, the analysis shows what you ate, without targets.",
+        "section": {
+            "overview": {
+                "title": "1. Nutrition overview",
+                "description": "Daily averages over the days with a known total, against your targets.",
+                "totals": "Totals for the {{days}} counted days:"
+            },
+            "protein": {
+                "title": "2. Protein",
+                "description": "Each day’s protein, where it came from, and how steady it was.",
+                "consistency": "Reached 80% of your protein target on {{reached}} of {{days}} days ({{percent}}%).",
+                "rich": "{{count}} of {{meals}} eaten meals had {{threshold}} g of protein or more.",
+                "perWeek": "About {{perWeek}} a week."
+            },
+            "calories": {
+                "title": "3. Calories",
+                "description": "Each day’s calories, by meal and by week.",
+                "weekly": "Weekly averages"
+            },
+            "macros": {
+                "title": "4. Macro distribution",
+                "description": "Share of calories from protein, carbs and fat.",
+                "notEnough": "Shows from {{needed}} days with protein, carbs and fat all known.",
+                "actual": "Your split, from {{count}} days",
+                "actualOne": "Your split, from 1 day",
+                "target": "Your target split",
+                "topCarbs": "Most carbs from",
+                "topFat": "Most fat from"
+            },
+            "fiber": {
+                "title": "5. Fiber and micronutrients",
+                "description": "Fiber each day, and the vitamins and minerals in your dishes.",
+                "micros": "Vitamins and minerals",
+                "estimates": "Reviewed estimates for each dish on the household menu, so treat them as a rough guide.",
+                "notTracked": "Not tracked yet: values are still being added to the household’s dishes."
+            },
+            "quality": {
+                "title": "6. Food quality",
+                "description": "A plate score out of 100 for the meals you ate. Skipped meals and left-out days don’t lower it.",
+                "none": "No meals could be scored yet.",
+                "scored": "{{scored}} of {{eaten}} eaten meals scored",
+                "part": {
+                    "vegetables": "Vegetables",
+                    "protein": "Protein food",
+                    "whole_grain": "Whole grains or millets",
+                    "not_fried": "Not fried",
+                    "not_sweet": "Not sweet"
+                },
+                "partMeals": "{{meals}} of {{scored}} meals",
+                "noted": {
+                    "fruit": "Fruit in {{count}} meals",
+                    "dairy": "Dairy in {{count}} meals",
+                    "nuts_seeds": "Nuts or seeds in {{count}} meals"
+                },
+                "lowest": "Meals with the lowest scores",
+                "variety": "{{distinct}} different dishes in {{meals}} meals ({{percent}}% variety); {{repeated}} eaten more than once.",
+                "how": "How the score works",
+                "rule": {
+                    "vegetables": "Vegetables in the meal: {{points}} points.",
+                    "protein": "A protein food, such as dal, paneer, egg, fish or chicken: {{points}} points.",
+                    "whole_grain": "Whole grains or millets: {{points}} points.",
+                    "not_fried": "Not fried: {{points}} points.",
+                    "not_sweet": "Not sweet: {{points}} points.",
+                    "notes": "Fruit, dairy, nuts and seeds are counted, not scored: they’re often eaten between meals, which the app doesn’t see."
+                }
+            },
+            "patterns": {
+                "title": "7. Eating patterns",
+                "description": "What you ate most, what you skipped, and when.",
+                "mostEaten": "Most eaten",
+                "noRepeats": "No dish was eaten more than once.",
+                "rare": "Eaten once",
+                "variety": "Variety",
+                "varietyText": "{{distinct}} different dishes in {{meals}} meals ({{percent}}%); {{repeated}} eaten more than once.",
+                "breakfast": "Breakfast skipped",
+                "breakfastText": "{{skipped}} of {{total}} days ({{percent}}%)",
+                "skipped": "Meals skipped",
+                "skippedText": "{{skipped}} of {{total}} meals ({{percent}}%)",
+                "weekdayWeekend": "Weekdays and weekends",
+                "weekdays": "Weekdays: {{kcal}}, {{protein}} protein ({{days}} days)",
+                "weekends": "Weekends: {{kcal}}, {{protein}} protein ({{days}} days)",
+                "weekNeeds": "Shows from {{needed}} weekdays and {{needed}} weekend days with known totals.",
+                "snacks": "Snacks and extras",
+                "times": "Usual meal times",
+                "time": "{{meal}} around {{time}} ({{count}} times)"
+            },
+            "comparison": {
+                "title": "8. Compared with before",
+                "description": "Against the same number of days before: {{range}}.",
+                "before": "Before",
+                "now": "Now",
+                "change": "Change",
+                "ofTarget": "% of target",
+                "variety": "Variety: {{before}}% before, {{now}}% now.",
+                "skipRate": "Meals skipped: {{before}}% before, {{now}}% now.",
+                "note": "An average is compared only when both periods have {{needed}} or more days with known totals. Both use today’s targets."
+            }
+        },
+        "insights": {
+            "title": "9. AI recommendations",
+            "description": "Written by AI from the numbers above, then checked: every number must match, and every food must fit your diet and allergies.",
+            "loading": "Writing your insights…",
+            "needs": "AI insights need {{needed}} days with known calorie totals ({{days}} so far).",
+            "needsShort": "Not enough days with known totals for AI insights yet.",
+            "unavailable": "AI insights aren’t available right now. Everything above is complete without them.",
+            "noneKept": "None of the insights passed the checks this time.",
+            "retry": "Try again",
+            "actions": "Top three things to do",
+            "dropped": "{{count}} insights were left out because they didn’t pass the checks.",
+            "section": {
+                "overall": "Overall",
+                "strengths": "Strengths",
+                "weaknesses": "Could be better",
+                "protein": "Protein",
+                "calories": "Calories",
+                "micronutrients": "Vitamins and minerals",
+                "patterns": "Eating patterns",
+                "opportunities": "Opportunities",
+                "suggestions": "Foods to try",
+                "focus": "Focus for the next 7 days"
+            }
+        },
+        "footer": "Targets are a guide, not medical advice. Meals count from the household plan unless corrected. Sugar, sodium, vitamins and minerals are reviewed estimates."
     }
 }
