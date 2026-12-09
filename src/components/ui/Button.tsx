@@ -89,3 +89,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         </button>
     );
 });
+
+/** Button styles for a link (`<Link className={buttonClass('soft')}>`), so a link can look like a button. */
+export const buttonClass = (variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className?: string) =>
+    cn(base, variants[variant], sizes[size], 'whitespace-nowrap', className);

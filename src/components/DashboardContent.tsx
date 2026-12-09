@@ -22,6 +22,7 @@ import CookMenuGate from './grocery/CookMenuGate';
 import MealGroceryStrip from './grocery/MealGroceryStrip';
 import { refreshGroceryView } from '@/lib/grocery/client';
 import { savePlanSnapshotsDaily } from '@/lib/consumption/client';
+import FoodReminderCard from '@/components/plates/FoodReminderCard';
 import { addDays, format, isSameDay } from 'date-fns';
 import { useLocale } from '@/context/LocaleContext';
 import {
@@ -311,6 +312,9 @@ export default function DashboardContent() {
             </div>
 
             {isToday && <GroceryToday />}
+
+            {/* The optional weekly reminder to check what you ate (owners and members). */}
+            {isToday && (user.role === 'user' || user.role === 'member') && <FoodReminderCard />}
 
             {/* The hired cook finishes today's stock check before seeing the menu. */}
             <CookMenuGate checkIsAbove={isToday} onShowCheck={() => setSelectedDate(new Date())}>
