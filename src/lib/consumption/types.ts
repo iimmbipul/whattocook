@@ -1,4 +1,4 @@
-import type { CorrectionAnswer, MealSlot } from './logic';
+import type { CorrectionAnswer, MealSlot, SnackSource } from './logic';
 
 /** One meal in the "What I ate" list. */
 export interface FoodLogMeal {
@@ -9,11 +9,25 @@ export interface FoodLogMeal {
     skipping: boolean;
     /** The person's correction, if they made one. */
     correction: CorrectionAnswer | null;
+    /** HH:MM, when the person said when they ate. */
+    time: string | null;
+}
+
+/** A snack or extra the person added to a day. */
+export interface FoodLogSnack {
+    id: string;
+    /** Empty for an unnamed "Other snack". */
+    name: string;
+    source: SnackSource;
+    portion: 1 | 0.5;
+    kcal?: number;
+    time: string | null;
 }
 
 export interface FoodLogDay {
     date: string;
     meals: FoodLogMeal[];
+    snacks: FoodLogSnack[];
 }
 
 /** Today and the days before it that can still be corrected, newest first. */
@@ -24,5 +38,15 @@ export interface FoodLogWeek {
 }
 
 export type CorrectionResult =
-    | { ok: true; correction: CorrectionAnswer | null }
+    | { ok: true; correction: CorrectionAnswer | null; time: string | null }
     | { ok: false; error: 'auth' | 'invalid' | 'not-eligible' | 'no-dish' | 'failed' };
+
+/** Snacks a person can pick from: the reviewed list and dishes from their household's recent menu. */
+export interface SnackChoices {
+    catalog: { id: string; name: string; kcal?: number; serving?: string }[];
+    menu: { name: string; kcal?: number }[];
+}
+
+export type SnackResult =
+    | { ok: true; snacks: FoodLogSnack[] }
+    | { ok: false; error: 'auth' | 'invalid' | 'not-eligible' | 'not-found' | 'full' | 'failed' };
