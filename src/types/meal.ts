@@ -25,6 +25,18 @@ export interface MealItem {
   };
   /** Stored translations keyed by locale code, e.g. { hi: {...}, or: {...} } */
   translations?: Record<string, MealItemTranslation>;
+  /**
+   * Values of the master-menu dish with the same name, added when the meal is
+   * loaded and this dish has no protein, carbs, fat or fiber of its own.
+   * Display only: never saved (updateMeal drops it).
+   */
+  master_values?: {
+    calories?: number;
+    protein_g: number;
+    fiber_g: number;
+    carbs_g: number;
+    fat_g: number;
+  };
 }
 
 export interface MealDocument {

@@ -5,15 +5,16 @@ import AppShell, { PageHeader } from '@/components/AppShell';
 import { getUserMeals } from '@/lib/firestore';
 import { MealItem } from '@/types/meal';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { format } from 'date-fns';
-import { ChefHat, Leaf, UtensilsCrossed } from 'lucide-react';
+import Link from 'next/link';
+import { BarChart3, ChefHat, Leaf, UtensilsCrossed } from 'lucide-react';
 import { addDays, localTime } from '@/lib/ratings/logic';
 import WhatIAte from '@/components/plates/WhatIAte';
 import { useLocale } from '@/context/LocaleContext';
 import { Card, EmptyState } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { Segmented } from '@/components/ui/Segmented';
 import { Skeleton } from '@/components/ui/Spinner';
 import MealImage, { MealPhotoCredits } from '@/components/MealImage';
@@ -21,6 +22,8 @@ import CookMenuGate from '@/components/grocery/CookMenuGate';
 
 type Entry = { date: string; mealType: string; meal: MealItem };
 type MealFilter = 'All' | 'Breakfast' | 'Lunch' | 'Dinner';
+
+const subscribeToNothing = () => () => {};
 
 const MEAL_ORDER: Record<string, number> = { Breakfast: 0, Lunch: 1, Dinner: 2 };
 const MEAL_ICON: Record<string, string> = { Breakfast: '☕', Lunch: '🥗', Dinner: '🍲' };
@@ -31,7 +34,10 @@ export default function MyPlatesPage() {
     const { t } = useLocale();
     const [data, setData] = useState<{ assigned: Entry[]; attending: Entry[] } | null>(null);
     const [dataLoading, setDataLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState<'assigned' | 'attending' | 'eaten'>('attending');
+    // "What I ate" can be linked to directly (/my-plates?tab=eaten), e.g. from the analysis and the reminder card.
+    const linkedToEaten = useSyncExternalStore(subscribeToNothing, () => new URLSearchParams(window.location.search).get('tab') === 'eaten', () => false);
+    const [chosenTab, setActiveTab] = useState<'assigned' | 'attending' | 'eaten' | null>(null);
+    const activeTab = chosenTab ?? (linkedToEaten ? 'eaten' : 'attending');
     const [filterType, setFilterType] = useState<MealFilter>('All');
     const [showEarlier, setShowEarlier] = useState(false);
 
@@ -83,7 +89,17 @@ export default function MyPlatesPage() {
 
     return (
         <AppShell>
-            <PageHeader title={t('myPlates.title')} subtitle={t('myPlates.subtitle')} />
+            <PageHeader
+                title={t('myPlates.title')}
+                subtitle={t('myPlates.subtitle')}
+                action={
+                    canCook ? (
+                        <Link href="/analysis" className={buttonClass('soft', 'sm')}>
+                            <BarChart3 size={15} aria-hidden="true" /> {t('myPlates.foodAnalysis')}
+                        </Link>
+                    ) : undefined
+                }
+            />
 
             <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 {canCook ? (

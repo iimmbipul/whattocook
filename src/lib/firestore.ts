@@ -9,6 +9,8 @@ import { getHouseholdMemberIds, resetHouseholdResponsibilities as resetResponsib
 import { getSessionUser } from './server/currentUser';
 import { recordAdminAction } from './server/audit';
 import { bumpFoodLogVersion } from './server/foodLog';
+import { masterNutrition } from './server/masterMenu';
+import { dishKey } from './consumption/logic';
 import { localTime } from './ratings/logic';
 import { dayTotalCalories, emptyMeal, isPlannedMeal, weekdayOf } from './mealSlots';
 import { asMonthlyDay, changesForDate, isMonthlyDayId, mergeDays, upcomingDates } from './mealDays';
@@ -49,7 +51,10 @@ function pickMealUpdates(updates: unknown): Partial<MealDocument> | null {
         if (src[key] === undefined) continue;
         const item = src[key];
         if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-        out[key] = item;
+        // master_values is added for display when a meal is loaded; it's never stored.
+        const stored = { ...(item as Record<string, unknown>) };
+        delete stored.master_values;
+        out[key] = stored;
     }
     if (src.total_calories !== undefined) {
         if (typeof src.total_calories !== 'number' || !Number.isFinite(src.total_calories)) return null;
@@ -210,11 +215,51 @@ async function lookupMealByDate(date: string, householdId: string): Promise<Meal
     // Same priority as always — 1. specific date in household (e.g. 2026-03-17),
     // 2. generic day in household, 3. master template — but the candidates are
     // fetched in parallel instead of one sequential read per miss.
-    return firstExistingDoc([
+    const meal = await firstExistingDoc([
         ...candidatesFor(hhCollection, date),
         ...candidatesFor(hhCollection, docId),
         ...candidatesFor(TEMPLATES_COLLECTION, docId),
     ]);
+    return withMasterValues(meal);
+}
+
+const hasOwnNutrients = (item: MealItem | undefined) =>
+    !!item?.nutrients && ['protein_g', 'carbs_g', 'fat_g', 'fiber_g'].some(k => Number(item.nutrients?.[k as keyof MealItem['nutrients']]) > 0);
+
+/**
+ * Dishes with no protein, carbs, fat or fiber of their own get the values of
+ * the master-menu dish with the same name, as `master_values`, for the meal
+ * card. Display only: the stored meal is unchanged, and updateMeal drops the
+ * field if it's ever sent back. The master menu is cached for ten minutes.
+ */
+async function withMasterValues(meal: MealDocument | null): Promise<MealDocument | null> {
+    if (!meal) return meal;
+    const missing = MEAL_TYPES.filter(slot => typeof meal[slot]?.item_name === 'string' && meal[slot].item_name.trim() && !hasOwnNutrients(meal[slot]));
+    if (missing.length === 0) return meal;
+    let master;
+    try {
+        master = await masterNutrition();
+    } catch (error) {
+        console.warn('Master menu values unavailable for the meal card:', error);
+        return meal;
+    }
+    const out: MealDocument = { ...meal };
+    for (const slot of missing) {
+        const found = master.get(dishKey(meal[slot].item_name));
+        if (!found) continue;
+        const n = found.nutrients;
+        out[slot] = {
+            ...meal[slot],
+            master_values: {
+                ...(found.kcal !== undefined ? { calories: found.kcal } : {}),
+                protein_g: n.protein_g ?? 0,
+                carbs_g: n.carbs_g ?? 0,
+                fat_g: n.fat_g ?? 0,
+                fiber_g: n.fiber_g ?? 0,
+            },
+        };
+    }
+    return out;
 }
 
 /**

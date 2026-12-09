@@ -20,6 +20,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import MyRatings from '@/components/ratings/MyRatings';
 import RatingPrivacySetting from '@/components/ratings/RatingPrivacySetting';
 import ChangePassword from '@/components/profile/ChangePassword';
+import FoodProfileSection from '@/components/analysis/FoodProfileSection';
 import { cn } from '@/lib/cn';
 
 const DIET_CATEGORIES = [
@@ -338,6 +339,9 @@ export default function ProfilePage() {
             <div className="space-y-4">
                 {/* Ratings received for meals this person cooked */}
                 <MyRatings uid={user.uid} isHiredCook={user.role === 'cook'} />
+
+                {/* My food profile: private, owners and members */}
+                {user.role !== 'cook' && <FoodProfileSection />}
 
                 {/* Diet plan */}
                 <Section

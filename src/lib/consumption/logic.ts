@@ -58,6 +58,8 @@ export interface PlanSnapshot {
 export interface Correction {
     answer: CorrectionAnswer;
     dish?: DishCopy;
+    /** HH:MM, when the person said when they ate (optional, never for a skip). */
+    time?: string;
 }
 
 /**
@@ -97,6 +99,10 @@ export const isMealSlot = (value: unknown): value is MealSlot =>
 
 export const isCorrectionAnswer = (value: unknown): value is CorrectionAnswer =>
     (CORRECTION_ANSWERS as readonly unknown[]).includes(value);
+
+/** A time of day written as HH:MM (24-hour). */
+export const isMealTime = (value: unknown): value is string =>
+    typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 // ---------------------------------------------------------------------------
 // Dates
@@ -252,7 +258,9 @@ export function readSnapshot(date: string, data: unknown): PlanSnapshot {
 export function readCorrection(value: unknown): Correction | null {
     if (!isObject(value) || !isCorrectionAnswer(value.answer)) return null;
     const dish = NEEDS_DISH.has(value.answer) ? readDish(value.dish) : null;
-    return dish ? { answer: value.answer, dish } : { answer: value.answer };
+    const correction: Correction = dish ? { answer: value.answer, dish } : { answer: value.answer };
+    if (value.answer !== 'skipped' && isMealTime(value.time)) correction.time = value.time;
+    return correction;
 }
 
 // ---------------------------------------------------------------------------
@@ -264,15 +272,18 @@ export interface CorrectionInput {
     slot: MealSlot;
     /** null clears the correction: the meal counts as planned again (or as skipped, if marked Skipping). */
     answer: CorrectionAnswer | null;
+    /** Optional HH:MM for an eaten meal. */
+    time?: string;
 }
 
 /** A correction sent by the browser, checked against `today`; null when anything is off. */
 export function parseCorrectionInput(input: unknown, today: string): CorrectionInput | null {
     if (!isObject(input)) return null;
-    const { date, slot, answer } = input;
+    const { date, slot, answer, time } = input;
     if (!canCorrect(date, today) || !isMealSlot(slot)) return null;
     if (answer !== null && !isCorrectionAnswer(answer)) return null;
-    return { date, slot, answer };
+    if (time !== undefined && time !== null && time !== '' && !isMealTime(time)) return null;
+    return isMealTime(time) && answer && answer !== 'skipped' ? { date, slot, answer, time } : { date, slot, answer };
 }
 
 /** Answers that make sense for a meal: "Ate it" and "Ate half" need a planned dish. */
@@ -281,9 +292,10 @@ export function answersFor(planned: { name: string } | null): CorrectionAnswer[]
 }
 
 /** The correction to store for an answer; null when the answer needs a planned dish and there was none. */
-export function buildCorrection(answer: CorrectionAnswer, planned: DishCopy | null): Correction | null {
-    if (!NEEDS_DISH.has(answer)) return { answer };
-    return planned ? { answer, dish: planned } : null;
+export function buildCorrection(answer: CorrectionAnswer, planned: DishCopy | null, time?: string | null): Correction | null {
+    const when = answer !== 'skipped' && isMealTime(time) ? { time } : {};
+    if (!NEEDS_DISH.has(answer)) return { answer, ...when };
+    return planned ? { answer, dish: planned, ...when } : null;
 }
 
 function sameDish(a: DishCopy | undefined, b: DishCopy | undefined): boolean {
@@ -294,7 +306,7 @@ function sameDish(a: DishCopy | undefined, b: DishCopy | undefined): boolean {
 /** Whether saving `next` over `current` would change nothing. */
 export function sameCorrection(current: Correction | null, next: Correction | null): boolean {
     if (!current || !next) return current === next;
-    return current.answer === next.answer && sameDish(current.dish, next.dish);
+    return current.answer === next.answer && sameDish(current.dish, next.dish) && (current.time ?? null) === (next.time ?? null);
 }
 
 // ---------------------------------------------------------------------------
@@ -338,4 +350,121 @@ export function chipState({
     if (correction) return correction;
     if (skipping) return 'skipping';
     return planned ? 'from_plan' : 'not_set';
+}
+
+// ---------------------------------------------------------------------------
+// Snacks and extras
+// ---------------------------------------------------------------------------
+
+export const MAX_SNACKS_PER_DAY = 8;
+export const SNACK_SOURCES = ['catalog', 'menu', 'other'] as const;
+/** catalog: the reviewed snack list; menu: a dish from the household's menu; other: values unknown. */
+export type SnackSource = (typeof SNACK_SOURCES)[number];
+const SNACK_MICROS = [
+    'sugar_g', 'sodium_mg', 'iron_mg', 'calcium_mg', 'potassium_mg', 'magnesium_mg', 'vitamin_b12_mcg',
+    'vitamin_d_mcg', 'vitamin_c_mg', 'folate_mcg', 'zinc_mg',
+] as const;
+
+/** A snack or extra the person added to a day. Values are one serving's, copied when it was added. */
+export interface Snack extends Nutrients {
+    id: string;
+    /** Empty for an "Other snack" the person didn't name. */
+    name: string;
+    source: SnackSource;
+    portion: 1 | 0.5;
+    kcal?: number;
+    micronutrients?: Partial<Record<(typeof SNACK_MICROS)[number], number>>;
+    time?: string;
+}
+
+export interface SnackInput {
+    date: string;
+    source: SnackSource;
+    /** The catalog entry, for a catalog snack. */
+    catalogId?: string;
+    /** The dish name, for a menu dish or a named "Other snack". */
+    name?: string;
+    portion: 1 | 0.5;
+    time?: string;
+}
+
+const isSnackSource = (value: unknown): value is SnackSource => (SNACK_SOURCES as readonly unknown[]).includes(value);
+const SNACK_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+/** A snack sent by the browser, checked against `today`; null when anything is off. */
+export function parseSnackInput(input: unknown, today: string): SnackInput | null {
+    if (!isObject(input)) return null;
+    const { date, source, catalogId, name, portion, time } = input;
+    if (!canCorrect(date, today) || !isSnackSource(source)) return null;
+    if (portion !== 1 && portion !== 0.5) return null;
+    if (time !== undefined && time !== null && time !== '' && !isMealTime(time)) return null;
+    const out: SnackInput = { date, source, portion };
+    if (isMealTime(time)) out.time = time;
+    if (source === 'catalog') {
+        if (typeof catalogId !== 'string' || !SNACK_ID.test(catalogId)) return null;
+        out.catalogId = catalogId;
+    } else {
+        const clean = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+        if (source === 'menu' && !dishName(clean)) return null;
+        if (clean) out.name = clean;
+    }
+    return out;
+}
+
+/** Stored snacks of one day (documents may be old or hand-edited). */
+export function readSnacks(value: unknown): Snack[] {
+    if (!Array.isArray(value)) return [];
+    const out: Snack[] = [];
+    for (const item of value.slice(0, MAX_SNACKS_PER_DAY)) {
+        if (!isObject(item) || typeof item.id !== 'string' || !SNACK_ID.test(item.id) || !isSnackSource(item.source)) continue;
+        const name = typeof item.name === 'string' ? item.name.trim().slice(0, 60) : '';
+        if (item.source !== 'other' && !name) continue;
+        const snack: Snack = { id: item.id, name, source: item.source, portion: item.portion === 0.5 ? 0.5 : 1 };
+        if (item.source !== 'other') {
+            const kcal = kcalOf(item.kcal);
+            if (kcal !== undefined) snack.kcal = kcal;
+            for (const key of NUTRIENT_KEYS) if (isAmount(item[key])) snack[key] = item[key] as number;
+            if (isObject(item.micronutrients)) {
+                const micros: Snack['micronutrients'] = {};
+                for (const key of SNACK_MICROS) if (isAmount(item.micronutrients[key])) micros[key] = item.micronutrients[key] as number;
+                if (Object.keys(micros).length) snack.micronutrients = micros;
+            }
+        }
+        if (isMealTime(item.time)) snack.time = item.time;
+        out.push(snack);
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Reminders to check "What I ate" (off by default)
+// ---------------------------------------------------------------------------
+
+/** The reminder comes back this many days after "What I ate" was last opened. */
+export const REMINDER_DAYS = 7;
+/** "Not now" hides it for this many days. */
+export const REMINDER_SNOOZE_DAYS = 2;
+
+export interface ReminderState {
+    weekly: boolean;
+    /** Hidden until this date (India time). */
+    snoozedUntil: string | null;
+    /** When "What I ate" was last opened. */
+    lastReviewed: string | null;
+}
+
+export function readReminder(value: unknown): ReminderState {
+    const r = isObject(value) ? value : {};
+    return {
+        weekly: r.weekly === true,
+        snoozedUntil: isIsoDate(r.snoozed_until) ? r.snoozed_until : null,
+        lastReviewed: isIsoDate(r.last_reviewed) ? r.last_reviewed : null,
+    };
+}
+
+/** Whether to show the reminder today: switched on, a week since the last look, and not snoozed. */
+export function reminderDue(state: ReminderState, today: string): boolean {
+    if (!state.weekly) return false;
+    if (state.snoozedUntil && today < state.snoozedUntil) return false;
+    return !state.lastReviewed || today >= addDays(state.lastReviewed, REMINDER_DAYS);
 }

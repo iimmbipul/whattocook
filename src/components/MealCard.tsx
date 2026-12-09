@@ -105,6 +105,9 @@ export default function MealCard({
     const tx = (locale !== 'en' && meal.translations?.[locale]) ? meal.translations[locale] : null;
     const displayName = tx?.item_name ?? meal.item_name;
     const displayIngredients = tx?.ingredients ?? meal.ingredients;
+    // The dish's own values; otherwise the master-menu dish's, labelled (display only, never saved).
+    const ownNutrients = meal.nutrients && [meal.nutrients.protein_g, meal.nutrients.carbs_g, meal.nutrients.fat_g, meal.nutrients.fiber_g].some(v => Number(v) > 0);
+    const shownNutrients = ownNutrients ? meal.nutrients : meal.master_values ?? meal.nutrients;
     const displayInstructions = tx?.cooking_instructions ?? meal.cooking_instructions;
 
     // Calculate skippers
@@ -208,7 +211,7 @@ export default function MealCard({
                             <h3 id={titleId} className="text-lg font-semibold leading-snug text-ink">{displayName}</h3>
                             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-muted">
                                 <span className="inline-flex items-center gap-1">
-                                    <Flame size={14} aria-hidden="true" /> {meal.calories} kcal
+                                    <Flame size={14} aria-hidden="true" /> {meal.calories || meal.master_values?.calories || 0} kcal
                                 </span>
                                 {meal.prep_time_minutes > 0 && (
                                     <span className="inline-flex items-center gap-1">
@@ -228,20 +231,25 @@ export default function MealCard({
 
                     {groceries}
 
-                    {meal.nutrients && (
-                        <dl className="mt-3 grid grid-cols-4 gap-2">
-                            {([
-                                ['protein', meal.nutrients.protein_g],
-                                ['carbs', meal.nutrients.carbs_g],
-                                ['fat', meal.nutrients.fat_g],
-                                ['fiber', meal.nutrients.fiber_g],
-                            ] as const).map(([key, grams]) => (
-                                <div key={key} className="rounded-xl bg-surface-muted px-1 py-2 text-center">
-                                    <dt className="text-[11px] font-medium text-ink-muted">{t(`mealCard.${key}`)}</dt>
-                                    <dd className="text-sm font-semibold text-ink">{grams}g</dd>
-                                </div>
-                            ))}
-                        </dl>
+                    {shownNutrients && (
+                        <>
+                            <dl className="mt-3 grid grid-cols-4 gap-2">
+                                {([
+                                    ['protein', shownNutrients.protein_g],
+                                    ['carbs', shownNutrients.carbs_g],
+                                    ['fat', shownNutrients.fat_g],
+                                    ['fiber', shownNutrients.fiber_g],
+                                ] as const).map(([key, grams]) => (
+                                    <div key={key} className="rounded-xl bg-surface-muted px-1 py-2 text-center">
+                                        <dt className="text-[11px] font-medium text-ink-muted">{t(`mealCard.${key}`)}</dt>
+                                        <dd className="text-sm font-semibold text-ink">{grams}g</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                            {shownNutrients === meal.master_values && (
+                                <p className="mt-1.5 text-[11px] text-ink-subtle">{t('mealCard.fromMasterMenu')}</p>
+                            )}
+                        </>
                     )}
 
                     {/* Who's eating & who's cooking */}
